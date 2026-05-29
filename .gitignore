@@ -11,6 +11,7 @@ x86/
 bld/
 [Bb]uild/
 publish/
+dist/
 
 ## Test results / coverage
 [Tt]est[Rr]esult*/

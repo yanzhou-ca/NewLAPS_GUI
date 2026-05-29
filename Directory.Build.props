@@ -17,6 +17,8 @@
     <EnableNETAnalyzers>false</EnableNETAnalyzers>
     <Deterministic>true</Deterministic>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <!-- Product version stamped into the assemblies (matches the release tag). -->
+    <Version>1.0.0</Version>
   </PropertyGroup>
 
 </Project>
