@@ -8,6 +8,8 @@ It authenticates as the **currently logged-on Windows user** (no credentials are
 or stored), and ships as a ~105 KB executable that runs on the in-box .NET Framework — copy it
 and run, no installer.
 
+![NewLAPS GUI showing a retrieved Windows LAPS password](docs/images/screenshot.png)
+
 ---
 
 ## Features
