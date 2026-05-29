@@ -1,0 +1,133 @@
+<Window
+    x:Class="NewLapsGui.App.MainWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="LAPS Password Viewer"
+    Width="560"
+    SizeToContent="Height"
+    ResizeMode="CanMinimize"
+    WindowStartupLocation="CenterScreen"
+    Background="{DynamicResource SurfaceBrush}"
+    FontFamily="Segoe UI Variable Text, Segoe UI"
+    FontSize="14"
+    TextOptions.TextFormattingMode="Display"
+    TextOptions.TextRenderingMode="ClearType"
+    UseLayoutRounding="True">
+
+    <Window.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVis" />
+    </Window.Resources>
+
+    <Grid x:Name="RootGrid" Margin="24">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- Header: title (left) + domain chip (right) -->
+        <Grid Grid.Row="0" Margin="0,0,0,20">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock Grid.Column="0" Text="LAPS Password Viewer" Style="{StaticResource TitleTextStyle}"
+                       VerticalAlignment="Center" Margin="0,0,12,0" />
+            <Border Grid.Column="1" VerticalAlignment="Center" CornerRadius="4" Padding="10,4"
+                    Background="{StaticResource ControlFillBrush}" BorderBrush="{StaticResource ControlBorderBrush}"
+                    BorderThickness="1">
+                <TextBlock Text="{Binding DomainDisplay}" Style="{StaticResource CaptionTextStyle}" />
+            </Border>
+        </Grid>
+
+        <!-- Query row -->
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock Grid.Column="0" Text="Computer name" Style="{StaticResource FieldLabelStyle}"
+                       Margin="0,0,12,0" />
+            <TextBox Grid.Column="1" x:Name="ComputerNameBox" Style="{StaticResource FluentTextBoxStyle}"
+                     Text="{Binding ComputerNameInput, UpdateSourceTrigger=PropertyChanged}"
+                     IsEnabled="{Binding CanQuery}" KeyDown="OnComputerNameKeyDown" />
+            <Button Grid.Column="2" Content="Query" Margin="8,0,0,0" MinWidth="96"
+                    Command="{Binding QueryCommand}" IsEnabled="{Binding CanQuery}"
+                    Style="{StaticResource AccentButtonStyle}" />
+        </Grid>
+
+        <!-- Busy indicator -->
+        <ProgressBar Grid.Row="2" Height="2" Margin="0,8,0,0" IsIndeterminate="True" BorderThickness="0"
+                     Foreground="{DynamicResource AccentBrush}" Background="Transparent"
+                     Visibility="{Binding IsBusy, Converter={StaticResource BoolToVis}}" />
+
+        <!-- Result card -->
+        <Border Grid.Row="3" Margin="0,16,0,0" Style="{StaticResource CardBorderStyle}"
+                Visibility="{Binding IsResultVisible, Converter={StaticResource BoolToVis}}">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="90" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <TextBlock Grid.Row="0" Grid.Column="0" Text="Password" Style="{StaticResource FieldLabelStyle}"
+                           Margin="0,0,12,12" />
+                <!-- Monospace + slashed zero so ambiguous glyphs (I/l/1, O/0) are easy to read.
+                     Cascadia Mono if present, else in-box Consolas (both disambiguating). -->
+                <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding PasswordDisplay}"
+                           FontFamily="Cascadia Mono, Consolas" FontSize="18"
+                           Typography.SlashedZero="True"
+                           Foreground="{StaticResource TextPrimaryBrush}" VerticalAlignment="Center"
+                           TextWrapping="Wrap" Margin="0,0,12,12" />
+                <StackPanel Grid.Row="0" Grid.Column="2" Orientation="Horizontal" Margin="0,0,0,12"
+                            VerticalAlignment="Center">
+                    <Button Content="Copy" MinWidth="72" Command="{Binding CopyCommand}"
+                            Style="{StaticResource SecondaryButtonStyle}" />
+                    <Button Content="{Binding RevealToggleLabel}" MinWidth="72" Margin="8,0,0,0"
+                            Command="{Binding ToggleRevealCommand}" Style="{StaticResource SecondaryButtonStyle}" />
+                </StackPanel>
+
+                <TextBlock Grid.Row="1" Grid.Column="0" Text="Account" Style="{StaticResource FieldLabelStyle}"
+                           Margin="0,0,12,8" />
+                <TextBlock Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Text="{Binding AccountName}"
+                           Style="{StaticResource FieldValueStyle}" Margin="0,0,0,8" />
+
+                <TextBlock Grid.Row="2" Grid.Column="0" Text="Expires" Style="{StaticResource FieldLabelStyle}"
+                           Margin="0,0,12,8" />
+                <TextBlock Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="2" Text="{Binding ExpiresDisplay}"
+                           Style="{StaticResource FieldValueStyle}" Margin="0,0,0,8" />
+
+                <TextBlock Grid.Row="3" Grid.Column="0" Text="Source" Style="{StaticResource FieldLabelStyle}"
+                           Margin="0,0,12,8" />
+                <TextBlock Grid.Row="3" Grid.Column="1" Grid.ColumnSpan="2" Text="{Binding SourceDisplay}"
+                           Style="{StaticResource FieldValueStyle}" Margin="0,0,0,8" />
+
+                <TextBlock Grid.Row="4" Grid.Column="0" Text="Computer" Style="{StaticResource FieldLabelStyle}"
+                           Margin="0,0,12,0" />
+                <TextBlock Grid.Row="4" Grid.Column="1" Grid.ColumnSpan="2" Text="{Binding ComputerDnDisplay}"
+                           Style="{StaticResource FieldValueStyle}" />
+            </Grid>
+        </Border>
+
+        <!-- Rotate -->
+        <Button Grid.Row="4" Margin="0,16,0,0" HorizontalAlignment="Left" Content="Rotate password now (expire)"
+                Command="{Binding RotateCommand}" Style="{StaticResource SecondaryButtonStyle}"
+                Visibility="{Binding IsResultVisible, Converter={StaticResource BoolToVis}}" />
+
+        <!-- Status line -->
+        <TextBlock Grid.Row="5" Margin="0,16,0,0" Text="{Binding StatusMessage}" TextWrapping="Wrap"
+                   FontSize="14" Foreground="{DynamicResource TextSecondaryBrush}" />
+    </Grid>
+</Window>

@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Infrastructure: the I/O implementations of Core interfaces — LdapDirectoryService
+    (System.DirectoryServices.Protocols) and WindowsLapsPowerShellDecryptor (invokes the in-box
+    LAPS module via the in-box powershell.exe child process). Targets .NET Framework 4.8 and
+    uses in-box framework references, so nothing extra is bundled.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <RootNamespace>NewLapsGui.Infrastructure</RootNamespace>
+    <AssemblyName>NewLapsGui.Infrastructure</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- In-box framework assemblies (no NuGet payload). -->
+    <Reference Include="System.DirectoryServices.Protocols" />
+    <Reference Include="System.Web.Extensions" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\NewLapsGui.Core\NewLapsGui.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The pure error-mapping helpers are internal but unit-tested directly. -->
+    <InternalsVisibleTo Include="NewLapsGui.Tests" />
+  </ItemGroup>
+
+</Project>

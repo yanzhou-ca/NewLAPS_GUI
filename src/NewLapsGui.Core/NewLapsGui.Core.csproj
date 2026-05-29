@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Core: contracts (DTOs, enums, Result types, interfaces), the orchestrating LapsService,
+    the Windows LAPS JSON parser, and pure helpers. BCL-only — no LDAP, PowerShell, or UI
+    references (design §3). Targets .NET Framework 4.8 so the app runs on the in-box runtime
+    (no bundled runtime → tiny exe).
+  -->
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <RootNamespace>NewLapsGui.Core</RootNamespace>
+    <AssemblyName>NewLapsGui.Core</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- In-box JSON (System.Web.Script.Serialization) for the Windows LAPS cleartext parser,
+         avoiding a System.Text.Json NuGet dependency so the build stays small. -->
+    <Reference Include="System.Web.Extensions" />
+  </ItemGroup>
+
+</Project>

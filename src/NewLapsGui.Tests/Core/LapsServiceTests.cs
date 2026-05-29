@@ -1,0 +1,224 @@
+using NewLapsGui.Core;
+using NewLapsGui.Core.Laps;
+using NSubstitute;
+using Xunit;
+
+namespace NewLapsGui.Tests.Core;
+
+public sealed class LapsServiceTests
+{
+    private readonly IDirectoryService _directory = Substitute.For<IDirectoryService>();
+    private readonly ILapsDecryptor _decryptor = Substitute.For<ILapsDecryptor>();
+    private readonly WindowsLapsJsonParser _parser = new(); // real parser, per design §7.5
+    private readonly LapsService _service;
+
+    private static readonly DateTimeOffset SampleExpiry = new(2026, 6, 5, 14, 30, 0, TimeSpan.Zero);
+    private static long SampleFileTime => SampleExpiry.ToFileTime();
+
+    public LapsServiceTests() => _service = new LapsService(_directory, _decryptor, _parser);
+
+    private static ComputerLapsAttributes Attrs(
+        string? legacyPwd = null, long? legacyExp = null,
+        string? winJson = null, bool hasEncrypted = false, long? winExp = null,
+        string name = "PC001", string dn = "CN=PC001,OU=Workstations,DC=corp,DC=local")
+        => new(name, dn, legacyPwd, legacyExp, winJson, hasEncrypted, winExp);
+
+    private void GivenComputer(ComputerLapsAttributes attrs)
+        => _directory.FindComputerAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+                     .Returns(Task.FromResult(Result<ComputerLapsAttributes>.Success(attrs)));
+
+    // ---- GetCurrentDomain ----
+
+    [Fact]
+    public void GetCurrentDomain_DelegatesToDirectory()
+    {
+        var domain = Result<DomainInfo>.Success(new DomainInfo("CORP.LOCAL", "DC=corp,DC=local"));
+        _directory.DetectCurrentDomain().Returns(domain);
+
+        Assert.Same(domain, _service.GetCurrentDomain());
+    }
+
+    // ---- FindComputer failures propagate ----
+
+    [Theory]
+    [InlineData(LapsErrorCode.ComputerNotFound)]
+    [InlineData(LapsErrorCode.ReadAccessDenied)]
+    [InlineData(LapsErrorCode.DomainControllerUnreachable)]
+    [InlineData(LapsErrorCode.NotDomainJoined)]
+    public async Task GetPasswordAsync_WhenFindFails_PropagatesErrorAndSkipsDecryptor(LapsErrorCode code)
+    {
+        _directory.FindComputerAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+                  .Returns(Task.FromResult(Result<ComputerLapsAttributes>.Failure(code, "diag")));
+
+        var result = await _service.GetPasswordAsync("PC001");
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal(code, result.ErrorCode);
+        Assert.Equal("diag", result.Diagnostic);
+        await _decryptor.DidNotReceive().GetDecryptedPasswordAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
+    }
+
+    // ---- Encrypted source ----
+
+    [Fact]
+    public async Task GetPasswordAsync_EncryptedPresent_UsesDecryptorAndWindowsExpiration()
+    {
+        GivenComputer(Attrs(hasEncrypted: true, winExp: SampleFileTime));
+        _decryptor.GetDecryptedPasswordAsync("PC001", Arg.Any<CancellationToken>())
+                  .Returns(Task.FromResult(Result<LapsCredential>.Success(new LapsCredential("Administrator", "decrypted-pw"))));
+
+        var result = await _service.GetPasswordAsync("PC001");
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(LapsSource.WindowsLapsEncrypted, result.Value!.Source);
+        Assert.Equal("Administrator", result.Value.AccountName);
+        Assert.Equal("decrypted-pw", result.Value.Password);
+        Assert.Equal(SampleExpiry.UtcDateTime, result.Value.ExpirationTime!.Value.UtcDateTime);
+        Assert.Equal("CN=PC001,OU=Workstations,DC=corp,DC=local", result.Value.ComputerDistinguishedName);
+    }
+
+    [Fact]
+    public async Task GetPasswordAsync_EncryptedWins_OverCleartextAndLegacy()
+    {
+        GivenComputer(Attrs(
+            legacyPwd: "legacy-pw",
+            winJson: """{"n":"acct","p":"cleartext-pw"}""",
+            hasEncrypted: true));
+        _decryptor.GetDecryptedPasswordAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+                  .Returns(Task.FromResult(Result<LapsCredential>.Success(new LapsCredential("Administrator", "enc-pw"))));
+
+        var result = await _service.GetPasswordAsync("PC001");
+
+        Assert.Equal(LapsSource.WindowsLapsEncrypted, result.Value!.Source);
+        Assert.Equal("enc-pw", result.Value.Password);
+        await _decryptor.Received(1).GetDecryptedPasswordAsync("PC001", Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData(LapsErrorCode.NotAuthorizedDecryptor)]
+    [InlineData(LapsErrorCode.DecryptionFailed)]
+    [InlineData(LapsErrorCode.LapsToolingUnavailable)]
+    public async Task GetPasswordAsync_EncryptedDecryptorFails_PropagatesError(LapsErrorCode code)
+    {
+        GivenComputer(Attrs(hasEncrypted: true));
+        _decryptor.GetDecryptedPasswordAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+                  .Returns(Task.FromResult(Result<LapsCredential>.Failure(code)));
+
+        var result = await _service.GetPasswordAsync("PC001");
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal(code, result.ErrorCode);
+    }
+
+    // ---- Windows cleartext source ----
+
+    [Fact]
+    public async Task GetPasswordAsync_WindowsCleartext_ParsesJsonAndUsesWindowsExpiration()
+    {
+        GivenComputer(Attrs(
+            winJson: """{"n":"CustomAdmin","t":"abc","p":"clear-pw"}""",
+            winExp: SampleFileTime));
+
+        var result = await _service.GetPasswordAsync("PC001");
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(LapsSource.WindowsLapsCleartext, result.Value!.Source);
+        Assert.Equal("CustomAdmin", result.Value.AccountName);
+        Assert.Equal("clear-pw", result.Value.Password);
+        Assert.Equal(SampleExpiry.UtcDateTime, result.Value.ExpirationTime!.Value.UtcDateTime);
+        await _decryptor.DidNotReceive().GetDecryptedPasswordAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task GetPasswordAsync_WindowsCleartextMalformed_PropagatesUnknown()
+    {
+        GivenComputer(Attrs(winJson: "not valid json"));
+
+        var result = await _service.GetPasswordAsync("PC001");
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal(LapsErrorCode.Unknown, result.ErrorCode);
+    }
+
+    [Fact]
+    public async Task GetPasswordAsync_CleartextWins_OverLegacy()
+    {
+        GivenComputer(Attrs(
+            legacyPwd: "legacy-pw",
+            winJson: """{"n":"acct","p":"win-pw"}"""));
+
+        var result = await _service.GetPasswordAsync("PC001");
+
+        Assert.Equal(LapsSource.WindowsLapsCleartext, result.Value!.Source);
+        Assert.Equal("win-pw", result.Value.Password);
+    }
+
+    // ---- Legacy source ----
+
+    [Fact]
+    public async Task GetPasswordAsync_LegacyOnly_UsesAdministratorAndLegacyExpiration()
+    {
+        GivenComputer(Attrs(legacyPwd: "legacy-pw", legacyExp: SampleFileTime));
+
+        var result = await _service.GetPasswordAsync("PC001");
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(LapsSource.LegacyLapsCleartext, result.Value!.Source);
+        Assert.Equal("Administrator", result.Value.AccountName);
+        Assert.Equal("legacy-pw", result.Value.Password);
+        Assert.Equal(SampleExpiry.UtcDateTime, result.Value.ExpirationTime!.Value.UtcDateTime);
+    }
+
+    [Fact]
+    public async Task GetPasswordAsync_LegacyZeroExpiration_YieldsNullExpiration()
+    {
+        GivenComputer(Attrs(legacyPwd: "legacy-pw", legacyExp: 0));
+
+        var result = await _service.GetPasswordAsync("PC001");
+
+        Assert.True(result.IsSuccess);
+        Assert.Null(result.Value!.ExpirationTime);
+    }
+
+    [Fact]
+    public async Task GetPasswordAsync_NoLapsAttributes_ReturnsNoLapsPassword()
+    {
+        GivenComputer(Attrs());
+
+        var result = await _service.GetPasswordAsync("PC001");
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal(LapsErrorCode.NoLapsPassword, result.ErrorCode);
+    }
+
+    // ---- Rotation ----
+
+    [Fact]
+    public async Task RotatePasswordAsync_DelegatesWithDistinguishedNameAndSource()
+    {
+        var info = new LapsPasswordInfo(
+            "PC1", "CN=PC1,DC=corp,DC=local", "Administrator", "pw", null, LapsSource.WindowsLapsEncrypted);
+        _directory.MarkPasswordExpiredAsync("CN=PC1,DC=corp,DC=local", LapsSource.WindowsLapsEncrypted, Arg.Any<CancellationToken>())
+                  .Returns(Task.FromResult(Result.Success()));
+
+        var result = await _service.RotatePasswordAsync(info);
+
+        Assert.True(result.IsSuccess);
+        await _directory.Received(1).MarkPasswordExpiredAsync(
+            "CN=PC1,DC=corp,DC=local", LapsSource.WindowsLapsEncrypted, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task RotatePasswordAsync_SurfacesRotateAccessDenied()
+    {
+        var info = new LapsPasswordInfo(
+            "PC1", "CN=PC1,DC=corp,DC=local", "Administrator", "pw", null, LapsSource.LegacyLapsCleartext);
+        _directory.MarkPasswordExpiredAsync(Arg.Any<string>(), Arg.Any<LapsSource>(), Arg.Any<CancellationToken>())
+                  .Returns(Task.FromResult(Result.Failure(LapsErrorCode.RotateAccessDenied)));
+
+        var result = await _service.RotatePasswordAsync(info);
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal(LapsErrorCode.RotateAccessDenied, result.ErrorCode);
+    }
+}

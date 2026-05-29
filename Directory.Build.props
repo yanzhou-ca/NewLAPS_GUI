@@ -1,0 +1,22 @@
+<Project>
+
+  <!--
+    Solution-wide build settings (detailed-design §3, prompt §5 quality gate).
+    Warnings are treated as errors everywhere and nullable reference types are on,
+    so the autonomous gate (`dotnet build -warnaserror`) and a plain `dotnet build`
+    enforce the same zero-warning bar.
+  -->
+  <PropertyGroup>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!-- Keep the gate focused on compiler + nullable warnings. The CAxxxx code-quality
+         analyzers are disabled so intentional design patterns (broad catch for error
+         mapping; library async) are not turned into hard errors by warnaserror. -->
+    <EnableNETAnalyzers>false</EnableNETAnalyzers>
+    <Deterministic>true</Deterministic>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+  </PropertyGroup>
+
+</Project>

@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    WPF desktop app on the in-box .NET Framework 4.8 (design §8). Framework-dependent: the
+    runtime is part of Windows, so the published output is just the exe + a couple of small
+    DLLs (no bundled runtime). Hand-styled Fluent look (Themes/Fluent.xaml); no UI library.
+  -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <RootNamespace>NewLapsGui.App</RootNamespace>
+    <AssemblyName>NewLapsGui.App</AssemblyName>
+    <!-- Embeds the shield-and-key icon in the exe; WPF uses it for the window/taskbar too. -->
+    <ApplicationIcon>..\..\assets\app.ico</ApplicationIcon>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\NewLapsGui.Core\NewLapsGui.Core.csproj" />
+    <ProjectReference Include="..\NewLapsGui.Infrastructure\NewLapsGui.Infrastructure.csproj" />
+  </ItemGroup>
+
+</Project>
