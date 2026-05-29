@@ -93,6 +93,9 @@ dotnet publish src/NewLapsGui.App -c Release -p:DebugType=none
 # output: src/NewLapsGui.App/bin/Release/net48/publish/
 ```
 
+Or just **double-click `build-release.cmd`** (repo root) to build and package the release into
+`dist/NewLapsGui-v<version>.zip` in one step.
+
 ---
 
 ## Scope
