@@ -1,4 +1,7 @@
+using System;
 using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Automation.Peers;
 using System.Windows.Input;
 using NewLapsGui.App.ViewModels;
 
@@ -24,7 +27,27 @@ public partial class MainWindow : Window
     {
         ViewModel = viewModel;
         DataContext = viewModel;
+        viewModel.StatusChanged += OnStatusChanged;
         viewModel.Initialize();
+
+        // The first status is set during Initialize(), before the window is shown and has an
+        // automation peer, so announce once on load — this is how an initial error (e.g. not
+        // domain-joined) reaches a screen reader.
+        Loaded += (_, _) => AnnounceStatus();
+    }
+
+    /// <summary>Fired on every status update (even identical text) so the result is re-announced.</summary>
+    private void OnStatusChanged(object? sender, EventArgs e) => AnnounceStatus();
+
+    /// <summary>
+    /// Re-announces the status line to screen readers. The status TextBlock is a polite live
+    /// region in XAML, but assistive tech only re-reads it when we raise this event.
+    /// </summary>
+    private void AnnounceStatus()
+    {
+        AutomationPeer? peer = UIElementAutomationPeer.FromElement(StatusText)
+                               ?? UIElementAutomationPeer.CreatePeerForElement(StatusText);
+        peer?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
     }
 
     private void OnComputerNameKeyDown(object sender, KeyEventArgs e)

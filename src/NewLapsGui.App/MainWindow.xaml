@@ -50,20 +50,27 @@
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
-            <TextBlock Grid.Column="0" Text="Computer name" Style="{StaticResource FieldLabelStyle}"
-                       Margin="0,0,12,0" />
+            <!-- Label (not TextBlock) so Alt+N focuses the box and screen readers announce the
+                 field name via the automatic LabeledBy relationship. -->
+            <Label Grid.Column="0" Target="{Binding ElementName=ComputerNameBox}" Content="Computer _name"
+                   Foreground="{StaticResource TextSecondaryBrush}" FontSize="14" Padding="0"
+                   VerticalAlignment="Center" VerticalContentAlignment="Center" Margin="0,0,12,0" />
             <TextBox Grid.Column="1" x:Name="ComputerNameBox" Style="{StaticResource FluentTextBoxStyle}"
+                     Tag="e.g. PC001"
                      Text="{Binding ComputerNameInput, UpdateSourceTrigger=PropertyChanged}"
                      IsEnabled="{Binding CanQuery}" KeyDown="OnComputerNameKeyDown" />
-            <Button Grid.Column="2" Content="Query" Margin="8,0,0,0" MinWidth="96"
+            <Button Grid.Column="2" Content="_Query" Margin="8,0,0,0" MinWidth="88"
                     Command="{Binding QueryCommand}" IsEnabled="{Binding CanQuery}"
                     Style="{StaticResource AccentButtonStyle}" />
         </Grid>
 
-        <!-- Busy indicator -->
-        <ProgressBar Grid.Row="2" Height="2" Margin="0,8,0,0" IsIndeterminate="True" BorderThickness="0"
-                     Foreground="{DynamicResource AccentBrush}" Background="Transparent"
-                     Visibility="{Binding IsBusy, Converter={StaticResource BoolToVis}}" />
+        <!-- Busy indicator. The 2px strip + margin is reserved permanently (fixed-height host)
+             so toggling the bar never nudges the result card up/down on each query. -->
+        <Grid Grid.Row="2" Height="2" Margin="0,8,0,0">
+            <ProgressBar IsIndeterminate="True" BorderThickness="0"
+                         Foreground="{DynamicResource AccentBrush}" Background="Transparent"
+                         Visibility="{Binding IsBusy, Converter={StaticResource BoolToVis}}" />
+        </Grid>
 
         <!-- Result card -->
         <Border Grid.Row="3" Margin="0,16,0,0" Style="{StaticResource CardBorderStyle}"
@@ -86,14 +93,17 @@
                            Margin="0,0,12,12" />
                 <!-- Monospace + slashed zero so ambiguous glyphs (I/l/1, O/0) are easy to read.
                      Cascadia Mono if present, else in-box Consolas (both disambiguating). -->
+                <!-- AutomationProperties.Name keeps screen readers from spelling out the eight mask
+                     glyphs while hidden, and exposes the real value once revealed (already on screen). -->
                 <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding PasswordDisplay}"
+                           AutomationProperties.Name="{Binding PasswordAutomationName}"
                            FontFamily="Cascadia Mono, Consolas" FontSize="18"
                            Typography.SlashedZero="True"
                            Foreground="{StaticResource TextPrimaryBrush}" VerticalAlignment="Center"
                            TextWrapping="Wrap" Margin="0,0,12,12" />
                 <StackPanel Grid.Row="0" Grid.Column="2" Orientation="Horizontal" Margin="0,0,0,12"
                             VerticalAlignment="Center">
-                    <Button Content="Copy" MinWidth="72" Command="{Binding CopyCommand}"
+                    <Button Content="_Copy" MinWidth="72" Command="{Binding CopyCommand}"
                             Style="{StaticResource SecondaryButtonStyle}" />
                     <Button Content="{Binding RevealToggleLabel}" MinWidth="72" Margin="8,0,0,0"
                             Command="{Binding ToggleRevealCommand}" Style="{StaticResource SecondaryButtonStyle}" />
@@ -121,13 +131,57 @@
             </Grid>
         </Border>
 
-        <!-- Rotate -->
-        <Button Grid.Row="4" Margin="0,16,0,0" HorizontalAlignment="Left" Content="Rotate password now (expire)"
-                Command="{Binding RotateCommand}" Style="{StaticResource SecondaryButtonStyle}"
+        <!-- Rotate — destructive, so it uses the danger (outline) style and sits apart from the card. -->
+        <Button Grid.Row="4" Margin="0,16,0,0" HorizontalAlignment="Left" Content="_Rotate password now (expire)"
+                Command="{Binding RotateCommand}" Style="{StaticResource DangerButtonStyle}"
                 Visibility="{Binding IsResultVisible, Converter={StaticResource BoolToVis}}" />
 
-        <!-- Status line -->
-        <TextBlock Grid.Row="5" Margin="0,16,0,0" Text="{Binding StatusMessage}" TextWrapping="Wrap"
-                   FontSize="14" Foreground="{DynamicResource TextSecondaryBrush}" />
+        <!-- Status line: a vector glyph + colour give success vs. error a non-colour-only cue.
+             The text is a polite live region so screen readers announce each status change. -->
+        <Grid Grid.Row="5" Margin="0,16,0,0">
+            <Grid.ColumnDefinitions>
+                <!-- Fixed so the text never shifts horizontally as the icon appears/disappears. -->
+                <ColumnDefinition Width="20" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <!-- Decorative redundant cue; Name="" keeps screen readers from reading the glyph
+                 codepoint — the live-region text already carries the meaning. -->
+            <TextBlock Grid.Column="0" x:Name="StatusIcon" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                       FontSize="14" VerticalAlignment="Top" Margin="0,1,6,0" AutomationProperties.Name="">
+                <TextBlock.Style>
+                    <Style TargetType="TextBlock">
+                        <Setter Property="Visibility" Value="Collapsed" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding StatusSeverity}" Value="Success">
+                                <Setter Property="Text" Value="&#xE73E;" /><!-- CheckMark -->
+                                <Setter Property="Foreground" Value="{StaticResource SuccessBrush}" />
+                                <Setter Property="Visibility" Value="Visible" />
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding StatusSeverity}" Value="Error">
+                                <Setter Property="Text" Value="&#xE711;" /><!-- Cancel / cross -->
+                                <Setter Property="Foreground" Value="{StaticResource DangerBrush}" />
+                                <Setter Property="Visibility" Value="Visible" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </TextBlock.Style>
+            </TextBlock>
+            <TextBlock Grid.Column="1" x:Name="StatusText" Text="{Binding StatusMessage}" TextWrapping="Wrap"
+                       FontSize="14" VerticalAlignment="Top" AutomationProperties.LiveSetting="Polite">
+                <TextBlock.Style>
+                    <Style TargetType="TextBlock">
+                        <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding StatusSeverity}" Value="Success">
+                                <Setter Property="Foreground" Value="{StaticResource SuccessBrush}" />
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding StatusSeverity}" Value="Error">
+                                <Setter Property="Foreground" Value="{StaticResource DangerBrush}" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </TextBlock.Style>
+            </TextBlock>
+        </Grid>
     </Grid>
 </Window>
