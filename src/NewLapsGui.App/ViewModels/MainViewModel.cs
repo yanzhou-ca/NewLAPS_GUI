@@ -5,6 +5,19 @@ using NewLapsGui.Core;
 
 namespace NewLapsGui.App.ViewModels;
 
+/// <summary>Tone of the current status-line message, so the View can colour/icon it.</summary>
+public enum StatusSeverity
+{
+    /// <summary>Neutral / informational (gray, no icon).</summary>
+    None,
+
+    /// <summary>An action completed (green, check icon).</summary>
+    Success,
+
+    /// <summary>An action failed or is blocked (red, error icon).</summary>
+    Error,
+}
+
 /// <summary>
 /// All UI behavior for the single window (design §8.3/§8.4). Depends only on abstractions
 /// (<see cref="ILapsService"/> + the three UI services), so it is fully unit-testable. The
@@ -34,10 +47,10 @@ public sealed class MainViewModel : ObservableObject
         _dialogs = dialogs;
         _scheduler = scheduler;
 
-        QueryCommand = new AsyncRelayCommand(QueryAsync);
+        QueryCommand = new AsyncRelayCommand(QueryAsync, onError: OnCommandFault);
         ToggleRevealCommand = new RelayCommand(ToggleReveal);
-        CopyCommand = new AsyncRelayCommand(CopyAsync);
-        RotateCommand = new AsyncRelayCommand(RotateAsync);
+        CopyCommand = new AsyncRelayCommand(CopyAsync, onError: OnCommandFault);
+        RotateCommand = new AsyncRelayCommand(RotateAsync, onError: OnCommandFault);
     }
 
     // ---- bound state ----
@@ -60,6 +73,24 @@ public sealed class MainViewModel : ObservableObject
     private string _statusMessage = string.Empty;
     public string StatusMessage { get => _statusMessage; private set => SetProperty(ref _statusMessage, value); }
 
+    private StatusSeverity _statusSeverity;
+    public StatusSeverity StatusSeverity { get => _statusSeverity; private set => SetProperty(ref _statusSeverity, value); }
+
+    /// <summary>
+    /// Raised on every status update — even when the new text equals the old — so the View can
+    /// re-announce it to screen readers. (PropertyChanged is suppressed for equal values, which
+    /// would otherwise leave a repeated identical result silent for assistive tech.)
+    /// </summary>
+    public event EventHandler? StatusChanged;
+
+    /// <summary>Sets the status text and its tone together (keeps the two always in sync).</summary>
+    private void SetStatus(string message, StatusSeverity severity = StatusSeverity.None)
+    {
+        StatusSeverity = severity;
+        StatusMessage = message;
+        StatusChanged?.Invoke(this, EventArgs.Empty);
+    }
+
     private string _accountName = string.Empty;
     public string AccountName { get => _accountName; private set => SetProperty(ref _accountName, value); }
 
@@ -81,6 +112,7 @@ public sealed class MainViewModel : ObservableObject
             if (SetProperty(ref _isPasswordRevealed, value))
             {
                 OnPropertyChanged(nameof(PasswordDisplay));
+                OnPropertyChanged(nameof(PasswordAutomationName));
                 OnPropertyChanged(nameof(RevealToggleLabel));
             }
         }
@@ -89,7 +121,16 @@ public sealed class MainViewModel : ObservableObject
     /// <summary>Cleartext when revealed; eight mask glyphs otherwise (never the real length).</summary>
     public string PasswordDisplay => IsPasswordRevealed ? _password : new string('●', 8);
 
-    public string RevealToggleLabel => IsPasswordRevealed ? "Hide" : "Show";
+    /// <summary>
+    /// Screen-reader name for the password field. When revealed it returns the cleartext so an
+    /// assistive-tech user can hear the value they chose to show — note this also publishes it to
+    /// the UI Automation tree, the same way a plain TextBlock already exposes its Text. While
+    /// masked it returns a short phrase so the eight mask glyphs are not spelled out one by one.
+    /// </summary>
+    public string PasswordAutomationName => IsPasswordRevealed ? _password : "Password hidden";
+
+    /// <summary>Label carries an access key (Alt+S / Alt+H); the View strips the underscore.</summary>
+    public string RevealToggleLabel => IsPasswordRevealed ? "_Hide" : "_Show";
 
     // ---- commands ----
 
@@ -104,18 +145,19 @@ public sealed class MainViewModel : ObservableObject
         Result<DomainInfo> domain = _laps.GetCurrentDomain();
         if (domain.IsSuccess)
         {
-            DomainDisplay = $"Domain: {domain.Value!.DnsName.ToUpperInvariant()}";
+            // Eyebrow style: an upper-case label + value on one quiet line.
+            DomainDisplay = $"DOMAIN  {domain.Value!.DnsName.ToUpperInvariant()}";
             CanQuery = true;
-            StatusMessage = "Ready.";
+            SetStatus("Ready.");
         }
         else
         {
-            // Keep the header short; the full explanation goes on the status line only.
+            // Short upper-case state for the eyebrow; the full explanation goes on the status line.
             DomainDisplay = domain.ErrorCode == LapsErrorCode.NotDomainJoined
-                ? "Not domain-joined"
-                : "Domain unavailable";
+                ? "NOT DOMAIN-JOINED"
+                : "DOMAIN UNAVAILABLE";
             CanQuery = false;
-            StatusMessage = StatusMessages.Get(domain.ErrorCode);
+            SetStatus(StatusMessages.Get(domain.ErrorCode), StatusSeverity.Error);
         }
     }
 
@@ -127,12 +169,12 @@ public sealed class MainViewModel : ObservableObject
         string host = (ComputerNameInput ?? string.Empty).Trim();
         if (host.Length == 0)
         {
-            StatusMessage = "Enter a computer name to query.";
+            SetStatus("Enter a computer name to query.");
             return;
         }
 
         IsBusy = true;
-        StatusMessage = "Querying…";
+        SetStatus("Querying…");
         try
         {
             Result<LapsPasswordInfo> result = await _laps.GetPasswordAsync(host);
@@ -144,15 +186,16 @@ public sealed class MainViewModel : ObservableObject
                 AccountName = info.AccountName;
                 ExpiresDisplay = FormatExpiration(info.ExpirationTime);
                 SourceDisplay = DescribeSource(info.Source);
-                ComputerDnDisplay = info.ComputerDistinguishedName;
+                ComputerDnDisplay = FormatDn(info.ComputerDistinguishedName);
                 IsPasswordRevealed = true; // shown in cleartext immediately on success
                 IsResultVisible = true;
                 OnPropertyChanged(nameof(PasswordDisplay));
-                StatusMessage = "Password retrieved.";
+                OnPropertyChanged(nameof(PasswordAutomationName));
+                SetStatus("Password retrieved.", StatusSeverity.Success);
             }
             else
             {
-                StatusMessage = StatusMessages.Get(result.ErrorCode);
+                SetStatus(StatusMessages.Get(result.ErrorCode), StatusSeverity.Error);
             }
         }
         finally
@@ -185,7 +228,7 @@ public sealed class MainViewModel : ObservableObject
             }
         });
 
-        StatusMessage = "Password copied; clipboard clears in 30 seconds.";
+        SetStatus("Password copied; clipboard clears in 30 seconds.", StatusSeverity.Success);
         return Task.CompletedTask;
     }
 
@@ -197,9 +240,10 @@ public sealed class MainViewModel : ObservableObject
         }
 
         bool confirmed = await _dialogs.ConfirmAsync(
-            "Rotate password",
-            $"Mark the password for {_current.ComputerName} as expired? The computer will set a new "
-                + "password on its next policy refresh. This does not contact the computer.");
+            "Expire password",
+            $"Expire the password for {_current.ComputerName}? The computer will set a new "
+                + "password on its next policy refresh. This does not contact the computer.",
+            destructive: true);
         if (!confirmed)
         {
             return;
@@ -209,9 +253,15 @@ public sealed class MainViewModel : ObservableObject
         try
         {
             Result result = await _laps.RotatePasswordAsync(_current);
-            StatusMessage = result.IsSuccess
-                ? "Password marked expired; the client will change it on its next refresh."
-                : StatusMessages.Get(result.ErrorCode);
+            if (result.IsSuccess)
+            {
+                SetStatus("Password expired. The computer will set a new one on its next refresh.",
+                    StatusSeverity.Success);
+            }
+            else
+            {
+                SetStatus(StatusMessages.Get(result.ErrorCode), StatusSeverity.Error);
+            }
         }
         finally
         {
@@ -226,7 +276,31 @@ public sealed class MainViewModel : ObservableObject
         IsResultVisible = false;
         IsPasswordRevealed = false;
         OnPropertyChanged(nameof(PasswordDisplay));
+        OnPropertyChanged(nameof(PasswordAutomationName));
     }
+
+    /// <summary>
+    /// Defensive handler for an *unexpected* exception escaping an async command body (wired via
+    /// <c>AsyncRelayCommand</c>'s <c>onError</c>). Expected failures are reported by the body
+    /// itself; this only fires for the truly unforeseen, so the user is never left staring at a
+    /// stuck "Querying…" with no feedback. The exception detail is intentionally not shown
+    /// (diagnostics must not reach the UI — see security notes).
+    /// </summary>
+    private void OnCommandFault(Exception _)
+    {
+        IsBusy = false;
+        SetStatus(StatusMessages.Get(LapsErrorCode.Unknown), StatusSeverity.Error);
+    }
+
+    /// <summary>
+    /// Makes a distinguished name wrap gracefully and read cleanly: spaces inside an RDN value
+    /// (e.g. <c>OU=Default Computers</c>) become non-breaking so the line never splits there, and
+    /// each comma is followed by a normal space — the RFC 4514 readable form — which is a natural
+    /// wrap point. A plain space (not a zero-width space) is used as the break opportunity because
+    /// some WPF render paths draw a zero-width space as a visible .notdef glyph.
+    /// </summary>
+    private static string FormatDn(string distinguishedName)
+        => distinguishedName.Replace(" ", " ").Replace(",", ", ");
 
     private static string FormatExpiration(DateTimeOffset? expiration)
     {

@@ -16,7 +16,7 @@
 
     <!-- Neutral surfaces -->
     <SolidColorBrush x:Key="SurfaceBrush" Color="#F3F3F3" />
-    <SolidColorBrush x:Key="CardBackgroundBrush" Color="#FBFBFB" />
+    <SolidColorBrush x:Key="CardBackgroundBrush" Color="#FFFFFF" />
     <SolidColorBrush x:Key="ControlFillBrush" Color="#FFFFFF" />
     <SolidColorBrush x:Key="ControlHoverBrush" Color="#F5F5F5" />
     <SolidColorBrush x:Key="ControlPressedBrush" Color="#F0F0F0" />
@@ -30,8 +30,24 @@
     <SolidColorBrush x:Key="TextPrimaryBrush" Color="#1B1B1B" />
     <SolidColorBrush x:Key="TextSecondaryBrush" Color="#5E5E5E" />
     <SolidColorBrush x:Key="TextDisabledBrush" Color="#A6A6A6" />
+    <!-- Placeholder: lightest gray that still clears WCAG AA (4.54:1 on #FFFFFF). -->
+    <SolidColorBrush x:Key="TextPlaceholderBrush" Color="#767676" />
+
+    <!-- Semantic status (foreground use; both clear 4.5:1 on the #F3F3F3 status surface).
+         Danger doubles as the destructive (Expire) button colour. -->
+    <SolidColorBrush x:Key="DangerBrush" Color="#C50F1F" />
+    <SolidColorBrush x:Key="DangerHoverFillBrush" Color="#FDF3F4" />
+    <SolidColorBrush x:Key="DangerPressedFillBrush" Color="#FBE5E7" />
+    <SolidColorBrush x:Key="SuccessBrush" Color="#0E700E" />
 
     <!--Type ramp (Fluent 2, Segoe UI Variable) -->
+    <Style x:Key="EyebrowTextStyle" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
+        <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+    </Style>
+
     <Style x:Key="TitleTextStyle" TargetType="TextBlock">
         <Setter Property="FontSize" Value="20" />
         <Setter Property="FontWeight" Value="SemiBold" />
@@ -39,16 +55,13 @@
         <Setter Property="TextTrimming" Value="CharacterEllipsis" />
     </Style>
 
-    <Style x:Key="BodyStrongTextStyle" TargetType="TextBlock">
-        <Setter Property="FontSize" Value="14" />
-        <Setter Property="FontWeight" Value="SemiBold" />
-        <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
-    </Style>
-
     <Style x:Key="FieldLabelStyle" TargetType="TextBlock">
         <Setter Property="FontSize" Value="14" />
         <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
         <Setter Property="VerticalAlignment" Value="Center" />
+        <!-- Right-aligned against an Auto-width label column so the key/value gap is constant
+             (a tidy colon-style table) regardless of label length. -->
+        <Setter Property="HorizontalAlignment" Value="Right" />
     </Style>
 
     <Style x:Key="FieldValueStyle" TargetType="TextBlock">
@@ -74,19 +87,31 @@
         <Setter Property="Padding" Value="16,0" />
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="SnapsToDevicePixels" Value="True" />
+        <!-- We draw our own Fluent focus ring below, so suppress the legacy dotted adorner. -->
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
-                    <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="4"
-                            Padding="{TemplateBinding Padding}" SnapsToDevicePixels="True">
-                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
-                    </Border>
+                    <Grid>
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="4"
+                                Padding="{TemplateBinding Padding}" SnapsToDevicePixels="True">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"
+                                              RecognizesAccessKey="True" />
+                        </Border>
+                        <!-- Keyboard focus ring: white inset stroke reads clearly on the accent fill. -->
+                        <Border x:Name="Focus" CornerRadius="2" BorderThickness="2" Margin="2"
+                                BorderBrush="{StaticResource TextOnAccentBrush}" Visibility="Collapsed"
+                                IsHitTestVisible="False" SnapsToDevicePixels="True" />
+                    </Grid>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
                             <Setter TargetName="Bd" Property="Background" Value="{StaticResource AccentHoverBrush}" />
                         </Trigger>
                         <Trigger Property="IsPressed" Value="True">
                             <Setter TargetName="Bd" Property="Background" Value="{StaticResource AccentPressedBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True">
+                            <Setter TargetName="Focus" Property="Visibility" Value="Visible" />
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
                             <Setter TargetName="Bd" Property="Background" Value="{StaticResource ControlDisabledBrush}" />
@@ -109,14 +134,22 @@
         <Setter Property="Padding" Value="16,0" />
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="SnapsToDevicePixels" Value="True" />
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
-                    <Border x:Name="Bd" Background="{TemplateBinding Background}"
-                            BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1"
-                            CornerRadius="4" Padding="{TemplateBinding Padding}" SnapsToDevicePixels="True">
-                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
-                    </Border>
+                    <Grid>
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1"
+                                CornerRadius="4" Padding="{TemplateBinding Padding}" SnapsToDevicePixels="True">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"
+                                              RecognizesAccessKey="True" />
+                        </Border>
+                        <!-- Keyboard focus ring: accent inset stroke reads clearly on the light fill. -->
+                        <Border x:Name="Focus" CornerRadius="2" BorderThickness="2" Margin="2"
+                                BorderBrush="{StaticResource AccentBrush}" Visibility="Collapsed"
+                                IsHitTestVisible="False" SnapsToDevicePixels="True" />
+                    </Grid>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
                             <Setter TargetName="Bd" Property="Background" Value="{StaticResource ControlHoverBrush}" />
@@ -124,6 +157,58 @@
                         <Trigger Property="IsPressed" Value="True">
                             <Setter TargetName="Bd" Property="Background" Value="{StaticResource ControlPressedBrush}" />
                             <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True">
+                            <Setter TargetName="Focus" Property="Visibility" Value="Visible" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter TargetName="Bd" Property="Background" Value="{StaticResource ControlDisabledBrush}" />
+                            <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource ControlBorderBrush}" />
+                            <Setter Property="Foreground" Value="{StaticResource TextDisabledBrush}" />
+                            <Setter Property="Cursor" Value="Arrow" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!--Destructive (danger) button — outline style so it signals risk without shouting like
+        a filled primary. Used for "Expire password now". -->
+    <Style x:Key="DangerButtonStyle" TargetType="Button">
+        <Setter Property="Foreground" Value="{StaticResource DangerBrush}" />
+        <Setter Property="Background" Value="{StaticResource ControlFillBrush}" />
+        <Setter Property="BorderBrush" Value="{StaticResource DangerBrush}" />
+        <Setter Property="FontSize" Value="14" />
+        <Setter Property="MinHeight" Value="32" />
+        <Setter Property="Padding" Value="16,0" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="SnapsToDevicePixels" Value="True" />
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Grid>
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1"
+                                CornerRadius="4" Padding="{TemplateBinding Padding}" SnapsToDevicePixels="True">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"
+                                              RecognizesAccessKey="True" />
+                        </Border>
+                        <!-- Accent (not danger) ring so the focused state is distinct from the red outline. -->
+                        <Border x:Name="Focus" CornerRadius="2" BorderThickness="2" Margin="2"
+                                BorderBrush="{StaticResource AccentBrush}" Visibility="Collapsed"
+                                IsHitTestVisible="False" SnapsToDevicePixels="True" />
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{StaticResource DangerHoverFillBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsPressed" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{StaticResource DangerPressedFillBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True">
+                            <Setter TargetName="Focus" Property="Visibility" Value="Visible" />
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
                             <Setter TargetName="Bd" Property="Background" Value="{StaticResource ControlDisabledBrush}" />
@@ -155,14 +240,56 @@
                         <Border x:Name="Bd" Background="{TemplateBinding Background}"
                                 BorderBrush="{TemplateBinding BorderBrush}"
                                 BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="4" />
-                        <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}"
-                                      VerticalAlignment="Center" />
-                        <!-- Accent focus underline (shown only when focused) -->
+                        <!-- The Padding container is the single source of the left/right inset. Inside
+                             it a two-column grid holds a leading query glyph (col 0) and the input
+                             region (col 1). The leading glyph is the visual anchor for the caret in an
+                             empty focused box — it sits at a fixed layout position, so the WPF text
+                             view's internal left inset (which we cannot remove from XAML) only widens
+                             the glyph-to-caret gap by a pixel or two, never landing the caret on top of
+                             text the way a placeholder overlay would. -->
+                        <Border Padding="{TemplateBinding Padding}">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock x:Name="SearchIcon" Grid.Column="0" Text="&#xE721;"
+                                           FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14"
+                                           Foreground="{StaticResource TextPlaceholderBrush}"
+                                           VerticalAlignment="Center" HorizontalAlignment="Center"
+                                           IsHitTestVisible="False" Margin="0,0,8,0" />
+                                <Grid Grid.Column="1">
+                                    <!-- Placeholder: the example hint from Tag, shown only while the box
+                                         is empty AND unfocused. It is hidden on focus so the caret never
+                                         overlaps it (the leading glyph takes over as the left anchor). The
+                                         label carries the accessible name, so this is purely supplementary. -->
+                                    <TextBlock x:Name="Placeholder" Text="{TemplateBinding Tag}" Margin="0"
+                                               Foreground="{StaticResource TextPlaceholderBrush}"
+                                               VerticalAlignment="Center" IsHitTestVisible="False"
+                                               Visibility="Collapsed" />
+                                    <ScrollViewer x:Name="PART_ContentHost" Margin="0"
+                                                  VerticalAlignment="Center" />
+                                </Grid>
+                            </Grid>
+                        </Border>
+                        <!-- Accent focus underline (shown only when focused); kept outside the Padding
+                             container so it spans the full inner width like the Fluent underline. -->
                         <Border x:Name="Underline" Height="2" VerticalAlignment="Bottom" Margin="1,0,1,0"
                                 CornerRadius="0,0,3,3" Background="{StaticResource AccentBrush}"
                                 Visibility="Collapsed" />
                     </Grid>
                     <ControlTemplate.Triggers>
+                        <!-- Show the hint only on an editable, empty, UNFOCUSED box: on focus the
+                             leading glyph anchors the caret instead, so the hint is hidden and the
+                             caret can never sit on top of it. -->
+                        <MultiTrigger>
+                            <MultiTrigger.Conditions>
+                                <Condition Property="Text" Value="" />
+                                <Condition Property="IsEnabled" Value="True" />
+                                <Condition Property="IsKeyboardFocused" Value="False" />
+                            </MultiTrigger.Conditions>
+                            <Setter TargetName="Placeholder" Property="Visibility" Value="Visible" />
+                        </MultiTrigger>
                         <Trigger Property="IsMouseOver" Value="True">
                             <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource ControlBorderStrongBrush}" />
                         </Trigger>
@@ -172,6 +299,8 @@
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
                             <Setter TargetName="Bd" Property="Background" Value="{StaticResource ControlDisabledBrush}" />
+                            <Setter TargetName="SearchIcon" Property="Foreground" Value="{StaticResource TextDisabledBrush}" />
+                            <Setter TargetName="Placeholder" Property="Foreground" Value="{StaticResource TextDisabledBrush}" />
                             <Setter Property="Foreground" Value="{StaticResource TextDisabledBrush}" />
                         </Trigger>
                     </ControlTemplate.Triggers>
@@ -180,7 +309,8 @@
         </Setter>
     </Style>
 
-    <!--Card surface -->
+    <!--Card surface. Pure-white fill on the #F3F3F3 window plus a soft shadow give the card real
+        elevation (Fluent card-on-surface) instead of looking pasted onto the background. -->
     <Style x:Key="CardBorderStyle" TargetType="Border">
         <Setter Property="Background" Value="{StaticResource CardBackgroundBrush}" />
         <Setter Property="BorderBrush" Value="{StaticResource ControlBorderBrush}" />
@@ -188,6 +318,37 @@
         <Setter Property="CornerRadius" Value="8" />
         <Setter Property="Padding" Value="16" />
         <Setter Property="SnapsToDevicePixels" Value="True" />
+        <Setter Property="Effect">
+            <Setter.Value>
+                <DropShadowEffect Color="#000000" BlurRadius="12" ShadowDepth="2"
+                                  Direction="270" Opacity="0.06" />
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- Result card with an enter animation. Each time a query resolves the card fades in and
+         rises 4px (ease-out), giving a perceptible "the result arrived" cue. The RenderTransform
+         is set on the element itself (not in this Style) so the animated TranslateTransform is a
+         per-instance, writable Freezable rather than a frozen value shared across the Style. -->
+    <Style x:Key="ResultCardStyle" TargetType="Border" BasedOn="{StaticResource CardBorderStyle}">
+        <Style.Triggers>
+            <DataTrigger Binding="{Binding IsResultVisible}" Value="True">
+                <DataTrigger.EnterActions>
+                    <BeginStoryboard>
+                        <Storyboard>
+                            <DoubleAnimation Storyboard.TargetProperty="Opacity"
+                                             From="0" To="1" Duration="0:0:0.18" />
+                            <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(TranslateTransform.Y)"
+                                             From="4" To="0" Duration="0:0:0.18">
+                                <DoubleAnimation.EasingFunction>
+                                    <QuadraticEase EasingMode="EaseOut" />
+                                </DoubleAnimation.EasingFunction>
+                            </DoubleAnimation>
+                        </Storyboard>
+                    </BeginStoryboard>
+                </DataTrigger.EnterActions>
+            </DataTrigger>
+        </Style.Triggers>
     </Style>
 
 </ResourceDictionary>

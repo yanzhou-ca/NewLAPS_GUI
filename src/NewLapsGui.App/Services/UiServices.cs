@@ -14,7 +14,11 @@ public interface IClipboardService
 /// <summary>Modal dialogs (confirmation / message), abstracted away from the ViewModel.</summary>
 public interface IDialogService
 {
-    Task<bool> ConfirmAsync(string title, string message);
+    /// <param name="destructive">
+    /// When true, the dialog makes Cancel the safe default (focused, and triggered by Enter/Esc)
+    /// so an accidental keypress cannot confirm a consequential action.
+    /// </param>
+    Task<bool> ConfirmAsync(string title, string message, bool destructive = false);
 
     Task ShowMessageAsync(string title, string message);
 }

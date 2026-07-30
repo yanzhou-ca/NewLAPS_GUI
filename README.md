@@ -30,7 +30,7 @@ and run, no installer.
 - 🙈 **Masks the previous password automatically** when you start a new query. No idle timer — it stays visible until the next query or until you hide it.
 
 **Rotation**
-- 🔁 **Rotate password now** marks the password expired in AD (Legacy or Windows LAPS). The client changes its password on its next policy refresh — the tool never contacts the target machine.
+- 🔁 **Expire password now** marks the password expired in AD (Legacy or Windows LAPS). The client changes its password on its next policy refresh — the tool never contacts the target machine.
 - ✅ Always asks for **confirmation** first.
 
 **Design & distribution**
@@ -51,7 +51,7 @@ Because the tool acts purely as you, what you can do depends on **your AD permis
 |---|---|
 | Read a cleartext password | Read access to the computer's LAPS password attribute |
 | Decrypt an encrypted password | Membership of the configured **authorized decryptors** group (plus read access) |
-| Rotate (expire) a password | Write access to the computer's expiration attribute |
+| Expire a password | Write access to the computer's expiration attribute |
 
 If you lack a permission, the tool shows a clear message — it never grants access of its own.
 
@@ -62,7 +62,7 @@ If you lack a permission, the tool shows a clear message — it never grants acc
 1. Copy the published folder (`NewLapsGui.App.exe` + the two DLLs) to a domain-joined Windows machine and run the exe.
 2. The title bar shows the detected domain. Type a computer's short host name and press **Query**.
 3. The current password and its metadata appear. Use **Copy** (auto-clears in 30 s) or **Hide/Show** as needed.
-4. To force a change, click **Rotate password now (expire)** and confirm. The computer applies a new password on its next refresh.
+4. To force a change, click **Expire password now** and confirm. The computer applies a new password on its next refresh.
 
 ---
 
@@ -92,6 +92,9 @@ dotnet test NewLapsGui.sln --filter Category!=Integration
 dotnet publish src/NewLapsGui.App -c Release -p:DebugType=none
 # output: src/NewLapsGui.App/bin/Release/net48/publish/
 ```
+
+Or just **double-click `build-release.cmd`** (repo root) to build and package the release into
+`dist/NewLapsGui-v<version>.zip` in one step.
 
 ---
 

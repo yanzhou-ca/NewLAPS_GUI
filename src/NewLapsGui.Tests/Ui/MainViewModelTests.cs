@@ -46,7 +46,7 @@ public sealed class MainViewModelTests
         _vm.Initialize();
 
         Assert.True(_vm.CanQuery);
-        Assert.Equal("Domain: CORP.LOCAL", _vm.DomainDisplay);
+        Assert.Equal("DOMAIN  CORP.LOCAL", _vm.DomainDisplay);
     }
 
     [Fact]
@@ -57,7 +57,7 @@ public sealed class MainViewModelTests
         _vm.Initialize();
 
         Assert.False(_vm.CanQuery);
-        Assert.Equal("Not domain-joined", _vm.DomainDisplay);
+        Assert.Equal("NOT DOMAIN-JOINED", _vm.DomainDisplay);
         Assert.Equal(StatusMessages.Get(LapsErrorCode.NotDomainJoined), _vm.StatusMessage);
     }
 
@@ -69,7 +69,7 @@ public sealed class MainViewModelTests
         _vm.Initialize();
 
         Assert.False(_vm.CanQuery);
-        Assert.Equal("Domain unavailable", _vm.DomainDisplay);
+        Assert.Equal("DOMAIN UNAVAILABLE", _vm.DomainDisplay);
         Assert.Equal(StatusMessages.Get(LapsErrorCode.DomainControllerUnreachable), _vm.StatusMessage);
     }
 
@@ -88,9 +88,39 @@ public sealed class MainViewModelTests
         Assert.Equal("Administrator", _vm.AccountName);
         Assert.Equal("Windows LAPS (encrypted)", _vm.SourceDisplay);
         Assert.Equal("Never", _vm.ExpiresDisplay);
-        Assert.Equal("CN=PC001,OU=Workstations,DC=corp,DC=local", _vm.ComputerDnDisplay);
+        Assert.Equal("CN=PC001, OU=Workstations, DC=corp, DC=local", _vm.ComputerDnDisplay);
         Assert.Equal("Password retrieved.", _vm.StatusMessage);
+        Assert.Equal(StatusSeverity.Success, _vm.StatusSeverity);
         Assert.False(_vm.IsBusy);
+    }
+
+    [Fact]
+    public async Task Query_Failure_MarksStatusSeverityError()
+    {
+        _laps.GetPasswordAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+             .Returns(Task.FromResult(Result<LapsPasswordInfo>.Failure(LapsErrorCode.ReadAccessDenied)));
+
+        await QueryAsync();
+
+        Assert.Equal(StatusSeverity.Error, _vm.StatusSeverity);
+    }
+
+    [Fact]
+    public async Task SetStatus_RepeatedIdenticalResult_StillRaisesStatusChanged()
+    {
+        // A repeated identical failure must still notify so the live region re-announces it —
+        // PropertyChanged alone is suppressed when the text is unchanged.
+        _laps.GetPasswordAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+             .Returns(Task.FromResult(Result<LapsPasswordInfo>.Failure(LapsErrorCode.ReadAccessDenied)));
+        int count = 0;
+        _vm.StatusChanged += (_, _) => count++;
+
+        await QueryAsync("PC001");
+        int afterFirst = count;
+        await QueryAsync("PC001");
+
+        Assert.True(afterFirst > 0);
+        Assert.True(count > afterFirst);
     }
 
     [Fact]
@@ -200,6 +230,20 @@ public sealed class MainViewModelTests
             _vm.ExpiresDisplay);
     }
 
+    [Fact]
+    public async Task Query_WrapsDnAtCommas_NotInsideRdnValues()
+    {
+        // A space inside an RDN value ("Default Computers") must become non-breaking so the line
+        // never splits there, while each comma is followed by a normal space (the wrap point).
+        GivenQueryReturns(Info(dn: "CN=PC001,OU=Default Computers,DC=corp,DC=local"));
+
+        await QueryAsync();
+
+        Assert.Equal(
+            "CN=PC001, OU=Default Computers, DC=corp, DC=local",
+            _vm.ComputerDnDisplay);
+    }
+
     // ---- Reveal toggle ----
 
     [Fact]
@@ -209,15 +253,15 @@ public sealed class MainViewModelTests
         await QueryAsync();
 
         Assert.Equal("secret", _vm.PasswordDisplay);
-        Assert.Equal("Hide", _vm.RevealToggleLabel);
+        Assert.Equal("_Hide", _vm.RevealToggleLabel);
 
         _vm.ToggleRevealCommand.Execute(null);
         Assert.Equal(Masked, _vm.PasswordDisplay);
-        Assert.Equal("Show", _vm.RevealToggleLabel);
+        Assert.Equal("_Show", _vm.RevealToggleLabel);
 
         _vm.ToggleRevealCommand.Execute(null);
         Assert.Equal("secret", _vm.PasswordDisplay);
-        Assert.Equal("Hide", _vm.RevealToggleLabel);
+        Assert.Equal("_Hide", _vm.RevealToggleLabel);
     }
 
     // ---- Copy + auto-clear ----
@@ -234,6 +278,7 @@ public sealed class MainViewModelTests
         Assert.Equal(1, _scheduler.ScheduleCount);
         Assert.Equal(TimeSpan.FromSeconds(30), _scheduler.LastDelay);
         Assert.Equal("Password copied; clipboard clears in 30 seconds.", _vm.StatusMessage);
+        Assert.Equal(StatusSeverity.Success, _vm.StatusSeverity);
     }
 
     [Fact]
@@ -291,7 +336,7 @@ public sealed class MainViewModelTests
     {
         GivenQueryReturns(Info());
         await QueryAsync();
-        _dialogs.ConfirmAsync(Arg.Any<string>(), Arg.Any<string>()).Returns(Task.FromResult(false));
+        _dialogs.ConfirmAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<bool>()).Returns(Task.FromResult(false));
 
         await _vm.RotateCommand.ExecuteAsync(null);
 
@@ -304,14 +349,17 @@ public sealed class MainViewModelTests
         LapsPasswordInfo info = Info(source: LapsSource.LegacyLapsCleartext);
         GivenQueryReturns(info);
         await QueryAsync();
-        _dialogs.ConfirmAsync(Arg.Any<string>(), Arg.Any<string>()).Returns(Task.FromResult(true));
+        _dialogs.ConfirmAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<bool>()).Returns(Task.FromResult(true));
         _laps.RotatePasswordAsync(Arg.Any<LapsPasswordInfo>(), Arg.Any<CancellationToken>())
              .Returns(Task.FromResult(Result.Success()));
 
         await _vm.RotateCommand.ExecuteAsync(null);
 
         await _laps.Received(1).RotatePasswordAsync(info, Arg.Any<CancellationToken>());
-        Assert.Equal("Password marked expired; the client will change it on its next refresh.", _vm.StatusMessage);
+        // The rotate confirmation must be flagged destructive so the dialog defaults to Cancel.
+        await _dialogs.Received(1).ConfirmAsync(Arg.Any<string>(), Arg.Any<string>(), destructive: true);
+        Assert.Equal("Password expired. The computer will set a new one on its next refresh.", _vm.StatusMessage);
+        Assert.Equal(StatusSeverity.Success, _vm.StatusSeverity);
         Assert.False(_vm.IsBusy);
     }
 
@@ -320,7 +368,7 @@ public sealed class MainViewModelTests
     {
         GivenQueryReturns(Info());
         await QueryAsync();
-        _dialogs.ConfirmAsync(Arg.Any<string>(), Arg.Any<string>()).Returns(Task.FromResult(true));
+        _dialogs.ConfirmAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<bool>()).Returns(Task.FromResult(true));
         _laps.RotatePasswordAsync(Arg.Any<LapsPasswordInfo>(), Arg.Any<CancellationToken>())
              .Returns(Task.FromResult(Result.Failure(LapsErrorCode.RotateAccessDenied)));
 
@@ -334,7 +382,7 @@ public sealed class MainViewModelTests
     {
         await _vm.RotateCommand.ExecuteAsync(null);
 
-        await _dialogs.DidNotReceive().ConfirmAsync(Arg.Any<string>(), Arg.Any<string>());
+        await _dialogs.DidNotReceive().ConfirmAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<bool>());
     }
 
     private sealed class FakeDelayScheduler : IDelayScheduler

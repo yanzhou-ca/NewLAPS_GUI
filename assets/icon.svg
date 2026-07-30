@@ -1,33 +1,13 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg width="256" height="256" viewBox="0 0 256 256" fill="none" xmlns="http://www.w3.org/2000/svg">
   <title>NewLAPS GUI</title>
-  <defs>
-    <linearGradient id="shield" x1="128" y1="36" x2="128" y2="240" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#2A5BB0"/>
-      <stop offset="1" stop-color="#143A7A"/>
-    </linearGradient>
-    <linearGradient id="key" x1="96" y1="70" x2="160" y2="200" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#F6D365"/>
-      <stop offset="1" stop-color="#E0A93A"/>
-    </linearGradient>
-    <mask id="keyhole">
-      <rect width="256" height="256" fill="white"/>
-      <circle cx="128" cy="104" r="14" fill="black"/>
-    </mask>
-  </defs>
-
-  <!-- Shield -->
-  <path d="M40 42 H216 V126 C216 178 182 212 128 238 C74 212 40 178 40 126 Z"
-        fill="url(#shield)" stroke="#0E2A5C" stroke-width="6" stroke-linejoin="round"/>
-  <!-- Inner highlight border -->
-  <path d="M58 56 H198 V124 C198 166 172 196 128 217 C84 196 58 166 58 124 Z"
-        fill="none" stroke="#6E9BDD" stroke-width="4" stroke-opacity="0.55" stroke-linejoin="round"/>
-
-  <!-- Key (bow hole punched via mask so the shield shows through) -->
-  <g mask="url(#keyhole)" fill="url(#key)" stroke="#9A6B16" stroke-width="2" stroke-linejoin="round">
-    <circle cx="128" cy="104" r="32"/>
-    <rect x="120" y="120" width="16" height="78" rx="4"/>
-    <rect x="136" y="158" width="14" height="10" rx="2"/>
-    <rect x="136" y="176" width="22" height="10" rx="2"/>
-  </g>
+  <!-- Flat, bold shield in the single brand blue (Fluent Accent #0F6CBD) with one stroke
+       colour (#0E4775 = AccentPressed), vertically/horizontally symmetric margins, and an
+       abstract keyhole (a punched circle + tapered slot) instead of a literal gold key. The
+       bold silhouette with no fine detail keeps the mark legible at 16px, and the shared blue
+       makes the icon speak the same colour language as the window for the first time. -->
+  <path d="M34 34 H222 V122 C222 176 186 206 128 222 C70 206 34 176 34 122 Z"
+        fill="#0F6CBD" stroke="#0E4775" stroke-width="10" stroke-linejoin="round"/>
+  <circle cx="128" cy="108" r="30" fill="#FFFFFF"/>
+  <path d="M114 128 L121 182 H135 L142 128 Z" fill="#FFFFFF"/>
 </svg>

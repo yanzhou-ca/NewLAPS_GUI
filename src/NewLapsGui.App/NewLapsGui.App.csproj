@@ -13,6 +13,8 @@
     <AssemblyName>NewLapsGui.App</AssemblyName>
     <!-- Embeds the shield-and-key icon in the exe; WPF uses it for the window/taskbar too. -->
     <ApplicationIcon>..\..\assets\app.ico</ApplicationIcon>
+    <!-- Per-Monitor DPI v2 awareness (see app.manifest + App.config). -->
+    <ApplicationManifest>app.manifest</ApplicationManifest>
   </PropertyGroup>
 
   <ItemGroup>

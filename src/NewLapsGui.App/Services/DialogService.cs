@@ -10,15 +10,18 @@ public sealed class DialogService : IDialogService
 
     public DialogService(Window owner) => _owner = owner;
 
-    public Task<bool> ConfirmAsync(string title, string message)
+    public Task<bool> ConfirmAsync(string title, string message, bool destructive = false)
     {
-        var dialog = new DialogWindow(title, message, primaryText: "Yes", closeText: "Cancel") { Owner = _owner };
+        var dialog = new DialogWindow(title, message, primaryText: "_Yes", closeText: "_Cancel", destructive)
+        {
+            Owner = _owner,
+        };
         return Task.FromResult(dialog.ShowDialog() == true);
     }
 
     public Task ShowMessageAsync(string title, string message)
     {
-        var dialog = new DialogWindow(title, message, primaryText: null, closeText: "OK") { Owner = _owner };
+        var dialog = new DialogWindow(title, message, primaryText: null, closeText: "_OK") { Owner = _owner };
         dialog.ShowDialog();
         return Task.CompletedTask;
     }

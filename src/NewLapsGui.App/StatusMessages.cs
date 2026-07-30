@@ -27,7 +27,7 @@ public static class StatusMessages
         LapsErrorCode.DecryptionFailed =>
             "The encrypted password could not be decrypted.",
         LapsErrorCode.RotateAccessDenied =>
-            "You do not have permission to rotate (expire) this computer's password.",
+            "You do not have permission to expire this computer's password.",
         LapsErrorCode.LapsToolingUnavailable =>
             "The Windows LAPS tooling needed to decrypt this password is not available on this machine.",
         LapsErrorCode.Unknown => "An unexpected error occurred. Please try again.",
