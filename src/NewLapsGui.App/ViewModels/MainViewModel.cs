@@ -47,10 +47,10 @@ public sealed class MainViewModel : ObservableObject
         _dialogs = dialogs;
         _scheduler = scheduler;
 
-        QueryCommand = new AsyncRelayCommand(QueryAsync);
+        QueryCommand = new AsyncRelayCommand(QueryAsync, onError: OnCommandFault);
         ToggleRevealCommand = new RelayCommand(ToggleReveal);
-        CopyCommand = new AsyncRelayCommand(CopyAsync);
-        RotateCommand = new AsyncRelayCommand(RotateAsync);
+        CopyCommand = new AsyncRelayCommand(CopyAsync, onError: OnCommandFault);
+        RotateCommand = new AsyncRelayCommand(RotateAsync, onError: OnCommandFault);
     }
 
     // ---- bound state ----
@@ -145,16 +145,17 @@ public sealed class MainViewModel : ObservableObject
         Result<DomainInfo> domain = _laps.GetCurrentDomain();
         if (domain.IsSuccess)
         {
-            DomainDisplay = $"Domain: {domain.Value!.DnsName.ToUpperInvariant()}";
+            // Eyebrow style: an upper-case label + value on one quiet line.
+            DomainDisplay = $"DOMAIN  {domain.Value!.DnsName.ToUpperInvariant()}";
             CanQuery = true;
             SetStatus("Ready.");
         }
         else
         {
-            // Keep the header short; the full explanation goes on the status line only.
+            // Short upper-case state for the eyebrow; the full explanation goes on the status line.
             DomainDisplay = domain.ErrorCode == LapsErrorCode.NotDomainJoined
-                ? "Not domain-joined"
-                : "Domain unavailable";
+                ? "NOT DOMAIN-JOINED"
+                : "DOMAIN UNAVAILABLE";
             CanQuery = false;
             SetStatus(StatusMessages.Get(domain.ErrorCode), StatusSeverity.Error);
         }
@@ -185,7 +186,7 @@ public sealed class MainViewModel : ObservableObject
                 AccountName = info.AccountName;
                 ExpiresDisplay = FormatExpiration(info.ExpirationTime);
                 SourceDisplay = DescribeSource(info.Source);
-                ComputerDnDisplay = info.ComputerDistinguishedName;
+                ComputerDnDisplay = FormatDn(info.ComputerDistinguishedName);
                 IsPasswordRevealed = true; // shown in cleartext immediately on success
                 IsResultVisible = true;
                 OnPropertyChanged(nameof(PasswordDisplay));
@@ -239,8 +240,8 @@ public sealed class MainViewModel : ObservableObject
         }
 
         bool confirmed = await _dialogs.ConfirmAsync(
-            "Rotate password",
-            $"Mark the password for {_current.ComputerName} as expired? The computer will set a new "
+            "Expire password",
+            $"Expire the password for {_current.ComputerName}? The computer will set a new "
                 + "password on its next policy refresh. This does not contact the computer.",
             destructive: true);
         if (!confirmed)
@@ -254,7 +255,7 @@ public sealed class MainViewModel : ObservableObject
             Result result = await _laps.RotatePasswordAsync(_current);
             if (result.IsSuccess)
             {
-                SetStatus("Password marked expired; the client will change it on its next refresh.",
+                SetStatus("Password expired. The computer will set a new one on its next refresh.",
                     StatusSeverity.Success);
             }
             else
@@ -277,6 +278,29 @@ public sealed class MainViewModel : ObservableObject
         OnPropertyChanged(nameof(PasswordDisplay));
         OnPropertyChanged(nameof(PasswordAutomationName));
     }
+
+    /// <summary>
+    /// Defensive handler for an *unexpected* exception escaping an async command body (wired via
+    /// <c>AsyncRelayCommand</c>'s <c>onError</c>). Expected failures are reported by the body
+    /// itself; this only fires for the truly unforeseen, so the user is never left staring at a
+    /// stuck "Querying…" with no feedback. The exception detail is intentionally not shown
+    /// (diagnostics must not reach the UI — see security notes).
+    /// </summary>
+    private void OnCommandFault(Exception _)
+    {
+        IsBusy = false;
+        SetStatus(StatusMessages.Get(LapsErrorCode.Unknown), StatusSeverity.Error);
+    }
+
+    /// <summary>
+    /// Makes a distinguished name wrap gracefully and read cleanly: spaces inside an RDN value
+    /// (e.g. <c>OU=Default Computers</c>) become non-breaking so the line never splits there, and
+    /// each comma is followed by a normal space — the RFC 4514 readable form — which is a natural
+    /// wrap point. A plain space (not a zero-width space) is used as the break opportunity because
+    /// some WPF render paths draw a zero-width space as a visible .notdef glyph.
+    /// </summary>
+    private static string FormatDn(string distinguishedName)
+        => distinguishedName.Replace(" ", " ").Replace(",", ", ");
 
     private static string FormatExpiration(DateTimeOffset? expiration)
     {

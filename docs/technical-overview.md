@@ -107,7 +107,7 @@ MainViewModel.RotateCommand → IDialogService.ConfirmAsync (must be confirmed)
   → ILapsService.RotatePasswordAsync(currentInfo)
       → IDirectoryService.MarkPasswordExpiredAsync(dn, source)   [LDAP modify]
   ← Result
-Status: "Password marked expired; the client will change it on its next refresh."
+Status: "Password expired. The computer will set a new one on its next refresh."
 ```
 
 Rotation **only marks the password expired in AD** — the client changes it on its next LAPS /

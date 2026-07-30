@@ -25,9 +25,11 @@ echo Building Release (no debug symbols)...
 dotnet publish src\NewLapsGui.App -c Release -p:DebugType=none -p:DebugSymbols=false --nologo
 if errorlevel 1 goto :buildfail
 
-rem Read the product version straight from the freshly built exe.
-set "VERSION=1.0.0"
+rem Read the product version straight from the freshly built exe. No hard-coded fallback: if the
+rem read fails we abort rather than stamping the package with a stale or wrong version number.
+set "VERSION="
 for /f "usebackq delims=" %%v in (`powershell -NoProfile -Command "([version](Get-Item '%PUBDIR%\NewLapsGui.App.exe').VersionInfo.FileVersion).ToString(3)"`) do set "VERSION=%%v"
+if not defined VERSION goto :verfail
 
 echo Packaging version %VERSION%...
 powershell -NoProfile -Command "$p='%PUBDIR%'; $s='dist\NewLapsGui-v%VERSION%'; if (Test-Path 'dist') { Remove-Item 'dist' -Recurse -Force }; New-Item -ItemType Directory -Force $s | Out-Null; Copy-Item ($p + '\*') $s -Recurse; Compress-Archive -Path $s -DestinationPath ('dist\NewLapsGui-v%VERSION%.zip') -Force"
@@ -54,6 +56,10 @@ goto :end
 
 :packfail
 echo [ERROR] Packaging failed - see the messages above.
+goto :end
+
+:verfail
+echo [ERROR] Could not read the product version from the built exe.
 goto :end
 
 :end

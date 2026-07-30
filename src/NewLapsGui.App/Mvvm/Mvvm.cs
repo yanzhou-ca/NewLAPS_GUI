@@ -67,12 +67,20 @@ public sealed class AsyncRelayCommand : IAsyncRelayCommand
 {
     private readonly Func<Task> _execute;
     private readonly Func<bool>? _canExecute;
+    private readonly Action<Exception>? _onError;
     private bool _isRunning;
 
-    public AsyncRelayCommand(Func<Task> execute, Func<bool>? canExecute = null)
+    /// <param name="onError">
+    /// Invoked on the UI thread when <see cref="Execute"/> catches an *unexpected* exception
+    /// (expected errors are reported by the command body via the status line). Without this the
+    /// fire-and-forget path would swallow the exception and leave the UI stuck (e.g. on
+    /// "Querying…"). The handler typically shows a generic error status.
+    /// </param>
+    public AsyncRelayCommand(Func<Task> execute, Func<bool>? canExecute = null, Action<Exception>? onError = null)
     {
         _execute = execute ?? throw new ArgumentNullException(nameof(execute));
         _canExecute = canExecute;
+        _onError = onError;
     }
 
     public event EventHandler? CanExecuteChanged;
@@ -85,10 +93,13 @@ public sealed class AsyncRelayCommand : IAsyncRelayCommand
         {
             await ExecuteAsync(parameter);
         }
-        catch (Exception)
+        catch (Exception ex)
         {
-            // Command bodies surface their own errors via the status line; guard the
-            // fire-and-forget UI path against an unhandled exception crashing the app.
+            // Expected errors are reported by the command body via the status line; this guard
+            // only catches *unexpected* exceptions so the fire-and-forget UI path cannot crash
+            // the app. Route them to onError instead of swallowing silently, otherwise the user
+            // is left with a stuck status (e.g. "Querying…") and no feedback.
+            _onError?.Invoke(ex);
         }
     }
 

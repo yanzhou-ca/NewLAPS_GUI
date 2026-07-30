@@ -28,20 +28,17 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <!-- Header: title (left) + domain chip (right) -->
-        <Grid Grid.Row="0" Margin="0,0,0,20">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-            </Grid.ColumnDefinitions>
-            <TextBlock Grid.Column="0" Text="LAPS Password Viewer" Style="{StaticResource TitleTextStyle}"
-                       VerticalAlignment="Center" Margin="0,0,12,0" />
-            <Border Grid.Column="1" VerticalAlignment="Center" CornerRadius="4" Padding="10,4"
-                    Background="{StaticResource ControlFillBrush}" BorderBrush="{StaticResource ControlBorderBrush}"
-                    BorderThickness="1">
-                <TextBlock Text="{Binding DomainDisplay}" Style="{StaticResource CaptionTextStyle}" />
-            </Border>
-        </Grid>
+        <!-- Header: a kicker (the detected domain, upper-case) above a task title that states what
+             the tool retrieves. The title is intentionally NOT the window title ("LAPS Password
+             Viewer") — that would repeat the title bar — but the job at hand, so the kicker+title
+             pair gives the header real weight and a type-size contrast without redundancy. On
+             failure the kicker shows the short state; the full explanation stays on the status
+             line. -->
+        <StackPanel Grid.Row="0" Margin="0,0,0,16">
+            <TextBlock Text="{Binding DomainDisplay}" Style="{StaticResource EyebrowTextStyle}"
+                       Margin="0,0,0,4" />
+            <TextBlock Text="Local admin password" Style="{StaticResource TitleTextStyle}" />
+        </StackPanel>
 
         <!-- Query row -->
         <Grid Grid.Row="1">
@@ -54,7 +51,7 @@
                  field name via the automatic LabeledBy relationship. -->
             <Label Grid.Column="0" Target="{Binding ElementName=ComputerNameBox}" Content="Computer _name"
                    Foreground="{StaticResource TextSecondaryBrush}" FontSize="14" Padding="0"
-                   VerticalAlignment="Center" VerticalContentAlignment="Center" Margin="0,0,12,0" />
+                   VerticalAlignment="Center" VerticalContentAlignment="Center" Margin="0,0,8,0" />
             <TextBox Grid.Column="1" x:Name="ComputerNameBox" Style="{StaticResource FluentTextBoxStyle}"
                      Tag="e.g. PC001"
                      Text="{Binding ComputerNameInput, UpdateSourceTrigger=PropertyChanged}"
@@ -73,11 +70,14 @@
         </Grid>
 
         <!-- Result card -->
-        <Border Grid.Row="3" Margin="0,16,0,0" Style="{StaticResource CardBorderStyle}"
+        <Border Grid.Row="3" Margin="0,16,0,0" Style="{StaticResource ResultCardStyle}"
                 Visibility="{Binding IsResultVisible, Converter={StaticResource BoolToVis}}">
+            <Border.RenderTransform>
+                <TranslateTransform />
+            </Border.RenderTransform>
             <Grid>
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="90" />
+                    <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
@@ -90,7 +90,7 @@
                 </Grid.RowDefinitions>
 
                 <TextBlock Grid.Row="0" Grid.Column="0" Text="Password" Style="{StaticResource FieldLabelStyle}"
-                           Margin="0,0,12,12" />
+                           Margin="0,0,12,8" />
                 <!-- Monospace + slashed zero so ambiguous glyphs (I/l/1, O/0) are easy to read.
                      Cascadia Mono if present, else in-box Consolas (both disambiguating). -->
                 <!-- AutomationProperties.Name keeps screen readers from spelling out the eight mask
@@ -100,8 +100,8 @@
                            FontFamily="Cascadia Mono, Consolas" FontSize="18"
                            Typography.SlashedZero="True"
                            Foreground="{StaticResource TextPrimaryBrush}" VerticalAlignment="Center"
-                           TextWrapping="Wrap" Margin="0,0,12,12" />
-                <StackPanel Grid.Row="0" Grid.Column="2" Orientation="Horizontal" Margin="0,0,0,12"
+                           TextWrapping="Wrap" Margin="0,0,12,8" />
+                <StackPanel Grid.Row="0" Grid.Column="2" Orientation="Horizontal" Margin="0,0,0,8"
                             VerticalAlignment="Center">
                     <Button Content="_Copy" MinWidth="72" Command="{Binding CopyCommand}"
                             Style="{StaticResource SecondaryButtonStyle}" />
@@ -132,7 +132,7 @@
         </Border>
 
         <!-- Rotate — destructive, so it uses the danger (outline) style and sits apart from the card. -->
-        <Button Grid.Row="4" Margin="0,16,0,0" HorizontalAlignment="Left" Content="_Rotate password now (expire)"
+        <Button Grid.Row="4" Margin="0,16,0,0" HorizontalAlignment="Left" Content="_Expire password now"
                 Command="{Binding RotateCommand}" Style="{StaticResource DangerButtonStyle}"
                 Visibility="{Binding IsResultVisible, Converter={StaticResource BoolToVis}}" />
 
@@ -140,8 +140,10 @@
              The text is a polite live region so screen readers announce each status change. -->
         <Grid Grid.Row="5" Margin="0,16,0,0">
             <Grid.ColumnDefinitions>
-                <!-- Fixed so the text never shifts horizontally as the icon appears/disappears. -->
-                <ColumnDefinition Width="20" />
+                <!-- Auto so the column collapses to zero when the icon is hidden (StatusSeverity
+                     None): the status text then sits on the 24px grid instead of being indented by
+                     a dead 20px gap. When the icon shows, the text simply follows it. -->
+                <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
             <!-- Decorative redundant cue; Name="" keeps screen readers from reading the glyph

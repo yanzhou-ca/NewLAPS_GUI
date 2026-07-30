@@ -16,7 +16,7 @@
 
     <!-- Neutral surfaces -->
     <SolidColorBrush x:Key="SurfaceBrush" Color="#F3F3F3" />
-    <SolidColorBrush x:Key="CardBackgroundBrush" Color="#FBFBFB" />
+    <SolidColorBrush x:Key="CardBackgroundBrush" Color="#FFFFFF" />
     <SolidColorBrush x:Key="ControlFillBrush" Color="#FFFFFF" />
     <SolidColorBrush x:Key="ControlHoverBrush" Color="#F5F5F5" />
     <SolidColorBrush x:Key="ControlPressedBrush" Color="#F0F0F0" />
@@ -34,13 +34,20 @@
     <SolidColorBrush x:Key="TextPlaceholderBrush" Color="#767676" />
 
     <!-- Semantic status (foreground use; both clear 4.5:1 on the #F3F3F3 status surface).
-         Danger doubles as the destructive (Rotate) button colour. -->
+         Danger doubles as the destructive (Expire) button colour. -->
     <SolidColorBrush x:Key="DangerBrush" Color="#C50F1F" />
     <SolidColorBrush x:Key="DangerHoverFillBrush" Color="#FDF3F4" />
     <SolidColorBrush x:Key="DangerPressedFillBrush" Color="#FBE5E7" />
     <SolidColorBrush x:Key="SuccessBrush" Color="#0E700E" />
 
     <!--Type ramp (Fluent 2, Segoe UI Variable) -->
+    <Style x:Key="EyebrowTextStyle" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
+        <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+    </Style>
+
     <Style x:Key="TitleTextStyle" TargetType="TextBlock">
         <Setter Property="FontSize" Value="20" />
         <Setter Property="FontWeight" Value="SemiBold" />
@@ -48,16 +55,13 @@
         <Setter Property="TextTrimming" Value="CharacterEllipsis" />
     </Style>
 
-    <Style x:Key="BodyStrongTextStyle" TargetType="TextBlock">
-        <Setter Property="FontSize" Value="14" />
-        <Setter Property="FontWeight" Value="SemiBold" />
-        <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
-    </Style>
-
     <Style x:Key="FieldLabelStyle" TargetType="TextBlock">
         <Setter Property="FontSize" Value="14" />
         <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
         <Setter Property="VerticalAlignment" Value="Center" />
+        <!-- Right-aligned against an Auto-width label column so the key/value gap is constant
+             (a tidy colon-style table) regardless of label length. -->
+        <Setter Property="HorizontalAlignment" Value="Right" />
     </Style>
 
     <Style x:Key="FieldValueStyle" TargetType="TextBlock">
@@ -170,7 +174,7 @@
     </Style>
 
     <!--Destructive (danger) button — outline style so it signals risk without shouting like
-        a filled primary. Used for "Rotate password now (expire)". -->
+        a filled primary. Used for "Expire password now". -->
     <Style x:Key="DangerButtonStyle" TargetType="Button">
         <Setter Property="Foreground" Value="{StaticResource DangerBrush}" />
         <Setter Property="Background" Value="{StaticResource ControlFillBrush}" />
@@ -236,22 +240,48 @@
                         <Border x:Name="Bd" Background="{TemplateBinding Background}"
                                 BorderBrush="{TemplateBinding BorderBrush}"
                                 BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="4" />
-                        <!-- Placeholder: the example hint from Tag, shown only while the box is empty.
-                             The label carries the accessible name, so this is purely supplementary. -->
-                        <TextBlock x:Name="Placeholder" Text="{TemplateBinding Tag}"
-                                   Foreground="{StaticResource TextPlaceholderBrush}" Margin="10,0,0,0"
-                                   VerticalAlignment="Center" IsHitTestVisible="False" Visibility="Collapsed" />
-                        <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}"
-                                      VerticalAlignment="Center" />
-                        <!-- Accent focus underline (shown only when focused) -->
+                        <!-- The Padding container is the single source of the left/right inset. Inside
+                             it a two-column grid holds a leading query glyph (col 0) and the input
+                             region (col 1). The leading glyph is the visual anchor for the caret in an
+                             empty focused box — it sits at a fixed layout position, so the WPF text
+                             view's internal left inset (which we cannot remove from XAML) only widens
+                             the glyph-to-caret gap by a pixel or two, never landing the caret on top of
+                             text the way a placeholder overlay would. -->
+                        <Border Padding="{TemplateBinding Padding}">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock x:Name="SearchIcon" Grid.Column="0" Text="&#xE721;"
+                                           FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14"
+                                           Foreground="{StaticResource TextPlaceholderBrush}"
+                                           VerticalAlignment="Center" HorizontalAlignment="Center"
+                                           IsHitTestVisible="False" Margin="0,0,8,0" />
+                                <Grid Grid.Column="1">
+                                    <!-- Placeholder: the example hint from Tag, shown only while the box
+                                         is empty AND unfocused. It is hidden on focus so the caret never
+                                         overlaps it (the leading glyph takes over as the left anchor). The
+                                         label carries the accessible name, so this is purely supplementary. -->
+                                    <TextBlock x:Name="Placeholder" Text="{TemplateBinding Tag}" Margin="0"
+                                               Foreground="{StaticResource TextPlaceholderBrush}"
+                                               VerticalAlignment="Center" IsHitTestVisible="False"
+                                               Visibility="Collapsed" />
+                                    <ScrollViewer x:Name="PART_ContentHost" Margin="0"
+                                                  VerticalAlignment="Center" />
+                                </Grid>
+                            </Grid>
+                        </Border>
+                        <!-- Accent focus underline (shown only when focused); kept outside the Padding
+                             container so it spans the full inner width like the Fluent underline. -->
                         <Border x:Name="Underline" Height="2" VerticalAlignment="Bottom" Margin="1,0,1,0"
                                 CornerRadius="0,0,3,3" Background="{StaticResource AccentBrush}"
                                 Visibility="Collapsed" />
                     </Grid>
                     <ControlTemplate.Triggers>
-                        <!-- Show the hint only on an editable, empty, UNFOCUSED box: it disappears the
-                             moment the field has focus so the caret sits cleanly at the left edge
-                             instead of overlapping the placeholder text. -->
+                        <!-- Show the hint only on an editable, empty, UNFOCUSED box: on focus the
+                             leading glyph anchors the caret instead, so the hint is hidden and the
+                             caret can never sit on top of it. -->
                         <MultiTrigger>
                             <MultiTrigger.Conditions>
                                 <Condition Property="Text" Value="" />
@@ -269,6 +299,7 @@
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
                             <Setter TargetName="Bd" Property="Background" Value="{StaticResource ControlDisabledBrush}" />
+                            <Setter TargetName="SearchIcon" Property="Foreground" Value="{StaticResource TextDisabledBrush}" />
                             <Setter TargetName="Placeholder" Property="Foreground" Value="{StaticResource TextDisabledBrush}" />
                             <Setter Property="Foreground" Value="{StaticResource TextDisabledBrush}" />
                         </Trigger>
@@ -278,7 +309,8 @@
         </Setter>
     </Style>
 
-    <!--Card surface -->
+    <!--Card surface. Pure-white fill on the #F3F3F3 window plus a soft shadow give the card real
+        elevation (Fluent card-on-surface) instead of looking pasted onto the background. -->
     <Style x:Key="CardBorderStyle" TargetType="Border">
         <Setter Property="Background" Value="{StaticResource CardBackgroundBrush}" />
         <Setter Property="BorderBrush" Value="{StaticResource ControlBorderBrush}" />
@@ -286,6 +318,37 @@
         <Setter Property="CornerRadius" Value="8" />
         <Setter Property="Padding" Value="16" />
         <Setter Property="SnapsToDevicePixels" Value="True" />
+        <Setter Property="Effect">
+            <Setter.Value>
+                <DropShadowEffect Color="#000000" BlurRadius="12" ShadowDepth="2"
+                                  Direction="270" Opacity="0.06" />
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- Result card with an enter animation. Each time a query resolves the card fades in and
+         rises 4px (ease-out), giving a perceptible "the result arrived" cue. The RenderTransform
+         is set on the element itself (not in this Style) so the animated TranslateTransform is a
+         per-instance, writable Freezable rather than a frozen value shared across the Style. -->
+    <Style x:Key="ResultCardStyle" TargetType="Border" BasedOn="{StaticResource CardBorderStyle}">
+        <Style.Triggers>
+            <DataTrigger Binding="{Binding IsResultVisible}" Value="True">
+                <DataTrigger.EnterActions>
+                    <BeginStoryboard>
+                        <Storyboard>
+                            <DoubleAnimation Storyboard.TargetProperty="Opacity"
+                                             From="0" To="1" Duration="0:0:0.18" />
+                            <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(TranslateTransform.Y)"
+                                             From="4" To="0" Duration="0:0:0.18">
+                                <DoubleAnimation.EasingFunction>
+                                    <QuadraticEase EasingMode="EaseOut" />
+                                </DoubleAnimation.EasingFunction>
+                            </DoubleAnimation>
+                        </Storyboard>
+                    </BeginStoryboard>
+                </DataTrigger.EnterActions>
+            </DataTrigger>
+        </Style.Triggers>
     </Style>
 
 </ResourceDictionary>

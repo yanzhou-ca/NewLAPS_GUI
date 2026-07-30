@@ -46,7 +46,7 @@ public sealed class MainViewModelTests
         _vm.Initialize();
 
         Assert.True(_vm.CanQuery);
-        Assert.Equal("Domain: CORP.LOCAL", _vm.DomainDisplay);
+        Assert.Equal("DOMAIN  CORP.LOCAL", _vm.DomainDisplay);
     }
 
     [Fact]
@@ -57,7 +57,7 @@ public sealed class MainViewModelTests
         _vm.Initialize();
 
         Assert.False(_vm.CanQuery);
-        Assert.Equal("Not domain-joined", _vm.DomainDisplay);
+        Assert.Equal("NOT DOMAIN-JOINED", _vm.DomainDisplay);
         Assert.Equal(StatusMessages.Get(LapsErrorCode.NotDomainJoined), _vm.StatusMessage);
     }
 
@@ -69,7 +69,7 @@ public sealed class MainViewModelTests
         _vm.Initialize();
 
         Assert.False(_vm.CanQuery);
-        Assert.Equal("Domain unavailable", _vm.DomainDisplay);
+        Assert.Equal("DOMAIN UNAVAILABLE", _vm.DomainDisplay);
         Assert.Equal(StatusMessages.Get(LapsErrorCode.DomainControllerUnreachable), _vm.StatusMessage);
     }
 
@@ -88,7 +88,7 @@ public sealed class MainViewModelTests
         Assert.Equal("Administrator", _vm.AccountName);
         Assert.Equal("Windows LAPS (encrypted)", _vm.SourceDisplay);
         Assert.Equal("Never", _vm.ExpiresDisplay);
-        Assert.Equal("CN=PC001,OU=Workstations,DC=corp,DC=local", _vm.ComputerDnDisplay);
+        Assert.Equal("CN=PC001, OU=Workstations, DC=corp, DC=local", _vm.ComputerDnDisplay);
         Assert.Equal("Password retrieved.", _vm.StatusMessage);
         Assert.Equal(StatusSeverity.Success, _vm.StatusSeverity);
         Assert.False(_vm.IsBusy);
@@ -230,6 +230,20 @@ public sealed class MainViewModelTests
             _vm.ExpiresDisplay);
     }
 
+    [Fact]
+    public async Task Query_WrapsDnAtCommas_NotInsideRdnValues()
+    {
+        // A space inside an RDN value ("Default Computers") must become non-breaking so the line
+        // never splits there, while each comma is followed by a normal space (the wrap point).
+        GivenQueryReturns(Info(dn: "CN=PC001,OU=Default Computers,DC=corp,DC=local"));
+
+        await QueryAsync();
+
+        Assert.Equal(
+            "CN=PC001, OU=Default Computers, DC=corp, DC=local",
+            _vm.ComputerDnDisplay);
+    }
+
     // ---- Reveal toggle ----
 
     [Fact]
@@ -344,7 +358,7 @@ public sealed class MainViewModelTests
         await _laps.Received(1).RotatePasswordAsync(info, Arg.Any<CancellationToken>());
         // The rotate confirmation must be flagged destructive so the dialog defaults to Cancel.
         await _dialogs.Received(1).ConfirmAsync(Arg.Any<string>(), Arg.Any<string>(), destructive: true);
-        Assert.Equal("Password marked expired; the client will change it on its next refresh.", _vm.StatusMessage);
+        Assert.Equal("Password expired. The computer will set a new one on its next refresh.", _vm.StatusMessage);
         Assert.Equal(StatusSeverity.Success, _vm.StatusSeverity);
         Assert.False(_vm.IsBusy);
     }

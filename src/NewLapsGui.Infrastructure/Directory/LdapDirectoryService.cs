@@ -153,6 +153,10 @@ public sealed class LdapDirectoryService : IDirectoryService
             AuthType = AuthType.Negotiate,
         };
         connection.SessionOptions.ProtocolVersion = 3;
+        // Caps every bind + send (RootDSE read, search, modify) so an unresponsive DC cannot hang
+        // a call indefinitely. The UI awaits these off-thread, but startup domain detection runs
+        // synchronously, so the cap keeps that bounded too.
+        connection.Timeout = TimeSpan.FromSeconds(30);
         connection.Bind();
         return connection;
     }
