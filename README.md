@@ -29,6 +29,9 @@ and run, no installer.
 - 📋 **Copy** to clipboard, with **automatic clear after 30 seconds** — and a *compare-before-clear* so it never wipes something you copied afterwards.
 - 🙈 **Masks the previous password automatically** when you start a new query. No idle timer — it stays visible until the next query or until you hide it.
 
+**Remote Desktop**
+- 🖥 **Remote Desktop** — one click launches the in-box RDP client (`mstsc.exe`) against the queried computer, **signed in silently with the displayed LAPS account and password** (NLA-compatible; no credential prompt, no "Remember me"). The credential is staged in the Windows Credential Manager only for the lifetime of the session and removed when it ends — nothing is ever remembered, since LAPS passwords rotate. On PCs with **Windows Defender Credential Guard** the OS blocks saved credentials by design; the tool then stages nothing (so the prompt's "Remember me" stays unchecked), tells you the exact user name to type, and copies the password for a one-keystroke paste (Ctrl+V, clipboard auto-clears in 30 s). The target computer must have Remote Desktop enabled.
+
 **Rotation**
 - 🔁 **Expire password now** marks the password expired in AD (Legacy or Windows LAPS). The client changes its password on its next policy refresh — the tool never contacts the target machine.
 - ✅ Always asks for **confirmation** first.
@@ -62,14 +65,21 @@ If you lack a permission, the tool shows a clear message — it never grants acc
 1. Copy the published folder (`NewLapsGui.App.exe` + the two DLLs) to a domain-joined Windows machine and run the exe.
 2. The title bar shows the detected domain. Type a computer's short host name and press **Query**.
 3. The current password and its metadata appear. Use **Copy** (auto-clears in 30 s) or **Hide/Show** as needed.
-4. To force a change, click **Expire password now** and confirm. The computer applies a new password on its next refresh.
+4. To open a session on that computer, press **Remote Desktop** — the RDP client signs in with the displayed account and password; the staged credential is removed when the session ends.
+5. To force a change, click **Expire password now** and confirm. The computer applies a new password on its next refresh.
 
 ---
 
 ## Security at a glance
 
-- **Integrated Windows authentication only** — no credentials are prompted for, displayed, cached, or stored.
-- **No secrets persisted** — the password lives only in memory while shown; nothing is written to disk, **no logging**, no caching, no query history.
+- **Integrated Windows authentication for all AD operations** — the tool itself never prompts
+  for credentials. The optional **Remote Desktop** connect transiently stages the *queried
+  LAPS* credential in the Windows Credential Manager (as an in-memory blob via the credential
+  API — never on a command line) for the lifetime of the session, and removes it when the
+  session ends; any credential it displaced is restored.
+- **No secrets persisted** — the password lives only in memory while shown; the RDP credential
+  exists only in the Credential Manager while its session runs. Nothing is written to a file,
+  **no logging**, no caching, no query history.
 - **No password history** is ever read or displayed.
 - **LDAP-injection-safe** (RFC 4515 escaping) and **command-injection-safe** decryption.
 - **Current domain only**; rotation only marks the password expired (never pushes a password to a client).
@@ -100,7 +110,7 @@ Or just **double-click `build-release.cmd`** (repo root) to build and package th
 
 ## Scope
 
-Intentionally out of scope: alternate-credential logon, cross-domain/forest search, bulk
+Intentionally out of scope: cross-domain/forest search, bulk
 operations, file export, immediate remote rotation, and any reading of LAPS password history.
 UI and documentation are English-only; Windows-only.
 

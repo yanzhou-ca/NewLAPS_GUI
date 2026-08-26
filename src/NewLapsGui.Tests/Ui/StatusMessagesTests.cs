@@ -25,6 +25,8 @@ public sealed class StatusMessagesTests
     [InlineData(LapsErrorCode.ComputerNotFound)]
     [InlineData(LapsErrorCode.NotAuthorizedDecryptor)]
     [InlineData(LapsErrorCode.RotateAccessDenied)]
+    [InlineData(LapsErrorCode.RdpClientUnavailable)]
+    [InlineData(LapsErrorCode.RdpCredentialStoreFailed)]
     public void Get_DistinctCodes_ProduceDistinctMessages(LapsErrorCode code)
     {
         // A specific code must not collapse to the generic fallback.

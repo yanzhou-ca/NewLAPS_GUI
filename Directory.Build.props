@@ -23,14 +23,14 @@
            silently rather than the code being clean.
       Relying on a silently-inert analyzer would give false confidence, so the quality gate is
       instead carried by: warnings-as-errors over the compiler + nullable analysis (which DO run),
-      the 114 unit tests, and manual security/logic review. Re-enable the analyzers only once the
+      the 135 unit tests, and manual security/logic review. Re-enable the analyzers only once the
       SDK and analyzer package versions are aligned so they demonstrably emit diagnostics.
     -->
     <EnableNETAnalyzers>false</EnableNETAnalyzers>
     <Deterministic>true</Deterministic>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
     <!-- Product version stamped into the assemblies (matches the release tag). -->
-    <Version>2.0.0</Version>
+    <Version>3.0.0</Version>
   </PropertyGroup>
 
 </Project>

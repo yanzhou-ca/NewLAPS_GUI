@@ -16,9 +16,10 @@ public sealed class MainViewModelTests
     private readonly IClipboardService _clipboard = Substitute.For<IClipboardService>();
     private readonly IDialogService _dialogs = Substitute.For<IDialogService>();
     private readonly FakeDelayScheduler _scheduler = new();
+    private readonly IRdpConnectService _rdp = Substitute.For<IRdpConnectService>();
     private readonly MainViewModel _vm;
 
-    public MainViewModelTests() => _vm = new MainViewModel(_laps, _clipboard, _dialogs, _scheduler);
+    public MainViewModelTests() => _vm = new MainViewModel(_laps, _clipboard, _dialogs, _scheduler, _rdp);
 
     private static LapsPasswordInfo Info(
         string pw = "P@ss", string account = "Administrator",
@@ -383,6 +384,114 @@ public sealed class MainViewModelTests
         await _vm.RotateCommand.ExecuteAsync(null);
 
         await _dialogs.DidNotReceive().ConfirmAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<bool>());
+    }
+
+    // ---- Remote Desktop connect ----
+
+    private void GivenConnectReturns(Result result)
+    {
+        _rdp.ConnectAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(result));
+        _rdp.CanUseSavedCredentials().Returns(true);
+    }
+
+    [Fact]
+    public async Task Connect_Success_PassesDisplayedCredentialAndSetsSuccessStatus()
+    {
+        GivenQueryReturns(Info(pw: "secret", account: "Administrator", name: "PC001"));
+        await QueryAsync();
+        GivenConnectReturns(Result.Success());
+
+        await _vm.ConnectCommand.ExecuteAsync(null);
+
+        await _rdp.Received(1).ConnectAsync("PC001", "Administrator", "secret", Arg.Any<CancellationToken>());
+        Assert.Equal(StatusSeverity.Success, _vm.StatusSeverity);
+        Assert.Contains("PC001", _vm.StatusMessage);
+        _clipboard.DidNotReceive().SetText(Arg.Any<string>());
+        Assert.False(_vm.IsBusy);
+    }
+
+    [Fact]
+    public async Task Connect_CredentialGuardActive_CopiesPasswordForPasting()
+    {
+        GivenQueryReturns(Info(pw: "secret", account: "superman", name: "PC001"));
+        await QueryAsync();
+        GivenConnectReturns(Result.Success());
+        _rdp.CanUseSavedCredentials().Returns(false);
+
+        await _vm.ConnectCommand.ExecuteAsync(null);
+
+        _clipboard.Received(1).SetText("secret");
+        Assert.Equal(1, _scheduler.ScheduleCount);
+        Assert.Equal(TimeSpan.FromSeconds(30), _scheduler.LastDelay);
+        Assert.Contains("Credential Guard", _vm.StatusMessage);
+        Assert.Contains("PC001\\superman", _vm.StatusMessage);
+        Assert.Equal(StatusSeverity.Success, _vm.StatusSeverity);
+    }
+
+    [Fact]
+    public async Task Connect_Failure_MapsStatus()
+    {
+        GivenQueryReturns(Info());
+        await QueryAsync();
+        GivenConnectReturns(Result.Failure(LapsErrorCode.RdpClientUnavailable));
+
+        await _vm.ConnectCommand.ExecuteAsync(null);
+
+        Assert.Equal(StatusMessages.Get(LapsErrorCode.RdpClientUnavailable), _vm.StatusMessage);
+        Assert.Equal(StatusSeverity.Error, _vm.StatusSeverity);
+        Assert.False(_vm.IsBusy);
+    }
+
+    [Fact]
+    public async Task Connect_CredentialStoreFailure_MapsStatus()
+    {
+        GivenQueryReturns(Info());
+        await QueryAsync();
+        GivenConnectReturns(Result.Failure(LapsErrorCode.RdpCredentialStoreFailed));
+
+        await _vm.ConnectCommand.ExecuteAsync(null);
+
+        Assert.Equal(StatusMessages.Get(LapsErrorCode.RdpCredentialStoreFailed), _vm.StatusMessage);
+        Assert.Equal(StatusSeverity.Error, _vm.StatusSeverity);
+    }
+
+    [Fact]
+    public async Task Connect_WithNoCurrentResult_DoesNothing()
+    {
+        await _vm.ConnectCommand.ExecuteAsync(null);
+
+        await _rdp.DidNotReceive()
+            .ConnectAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Connect_UsesTheCredentialOfTheMostRecentQuery()
+    {
+        GivenQueryReturns(Info(pw: "first", name: "PC001"));
+        await QueryAsync("PC001");
+        _laps.GetPasswordAsync("PC002", Arg.Any<CancellationToken>())
+             .Returns(Task.FromResult(Result<LapsPasswordInfo>.Success(Info(pw: "second", name: "PC002"))));
+        await QueryAsync("PC002");
+        GivenConnectReturns(Result.Success());
+
+        await _vm.ConnectCommand.ExecuteAsync(null);
+
+        await _rdp.Received(1).ConnectAsync("PC002", "Administrator", "second", Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Connect_WorksWhileThePasswordIsHidden()
+    {
+        // The in-memory credential, not the display state, drives the connect.
+        GivenQueryReturns(Info(pw: "secret"));
+        await QueryAsync();
+        _vm.ToggleRevealCommand.Execute(null);
+        GivenConnectReturns(Result.Success());
+
+        await _vm.ConnectCommand.ExecuteAsync(null);
+
+        await _rdp.Received(1).ConnectAsync("PC001", "Administrator", "secret", Arg.Any<CancellationToken>());
     }
 
     private sealed class FakeDelayScheduler : IDelayScheduler
