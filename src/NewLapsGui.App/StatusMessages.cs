@@ -30,6 +30,10 @@ public static class StatusMessages
             "You do not have permission to expire this computer's password.",
         LapsErrorCode.LapsToolingUnavailable =>
             "The Windows LAPS tooling needed to decrypt this password is not available on this machine.",
+        LapsErrorCode.RdpClientUnavailable =>
+            "Could not start Remote Desktop (mstsc.exe) on this machine.",
+        LapsErrorCode.RdpCredentialStoreFailed =>
+            "Could not stage the sign-in credential in the Windows Credential Manager.",
         LapsErrorCode.Unknown => "An unexpected error occurred. Please try again.",
         _ => "An unexpected error occurred. Please try again.",
     };

@@ -1,7 +1,8 @@
 @echo off
 rem ============================================================================
 rem  build-release.cmd  -  Double-click to build the no-install release package.
-rem  Produces: dist\NewLapsGui-v<version>.zip  (exe + 2 DLLs + .config)
+rem  Quality gate first (unit tests must pass), then publishes and packages:
+rem  dist\NewLapsGui-v<version>.zip  (exe + 2 DLLs + .config)
 rem  Requires: the .NET SDK on PATH.
 rem ============================================================================
 setlocal
@@ -17,6 +18,10 @@ echo.
 
 where dotnet >nul 2>&1
 if errorlevel 1 goto :nodotnet
+
+echo Running the unit-test quality gate (integration tests excluded)...
+dotnet test NewLapsGui.sln --filter Category!=Integration --nologo
+if errorlevel 1 goto :testfail
 
 set "PUBDIR=src\NewLapsGui.App\bin\Release\net48\publish"
 if exist "%PUBDIR%" rmdir /s /q "%PUBDIR%"
@@ -52,6 +57,10 @@ goto :end
 
 :buildfail
 echo [ERROR] Build failed - see the messages above.
+goto :end
+
+:testfail
+echo [ERROR] Unit tests failed - the release was NOT built. Fix the failures above and retry.
 goto :end
 
 :packfail

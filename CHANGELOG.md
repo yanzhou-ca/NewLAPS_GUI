@@ -8,8 +8,27 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+---
+
+## [3.0.0] — 2026-08-26
+
 ### Added
 
+- **Remote Desktop connect** — a new **Remote Desktop** button launches the in-box `mstsc.exe`
+  against the queried computer and signs in with the displayed LAPS account and password.
+  On clients that allow saved credentials the sign-in is **silent**: the connector stages
+  exactly the state the client's own "Remember me" writes — a `TERMSRV/<host>` **Domain
+  Password** credential (Enterprise persistence, user name `<computer>\<account>`, written
+  via the Credential Manager API so the password travels as an in-memory blob, never on a
+  command line) plus the per-server `UsernameHint` registry value — and removes it again
+  when the session ends. On clients running **Windows Defender Credential Guard** the OS
+  blocks saved credentials by design; the tool then stages **nothing** (so the unavoidable
+  prompt's "Remember me" stays unchecked at every stage), shows the exact user name to type,
+  and copies the password for a Ctrl+V paste (clipboard auto-clears in 30 s). Either way a
+  displaced pre-existing credential is captured first and restored, and anything a manually
+  checked "Remember me" wrote is removed when the session ends — a rotated LAPS password is
+  never left remembered. New error codes `RdpClientUnavailable` /
+  `RdpCredentialStoreFailed`.
 - **Leading search icon in the computer-name input** — a `Segoe Fluent Icons` magnifying-glass
   glyph (`U+E721`) now anchors the caret at the left edge of the focused empty field, eliminating
   the WPF text-view inset gap that previously made the caret appear to float or embed inside the
@@ -24,6 +43,9 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   domain controller cannot hang a bind, search, or modify call indefinitely.
 - **`build-release.cmd` version-read failure guard** — if the PowerShell FileVersion read fails the
   script now aborts with `[ERROR]` instead of silently stamping the package with a stale fallback.
+- **`build-release.cmd` unit-test quality gate** — the script now runs the unit-test suite
+  (integration tests excluded) before publishing and aborts without packaging when any test
+  fails.
 
 ### Changed
 
@@ -68,7 +90,11 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   zero diagnostics (a positive control `42.ToString()` did not fire CA1305 under
   `AnalysisMode=AllEnabledByDefault`), proving the analyzers fail silently on this Roslyn/SDK
   combination. The quality gate is therefore carried by warnings-as-errors (compiler + nullable),
-  the 114 unit tests, and manual review.
+  the 135 unit tests, and manual review.
+- **Scope: alternate-credential logon for the RDP path is now in scope** — the Remote Desktop
+  connect feature intentionally extends the tool's documented scope (it signs in with the
+  queried LAPS credential, not the operator's own); the README and technical-overview
+  security sections were updated accordingly.
 
 ### Fixed
 
@@ -85,6 +111,12 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Tests
 
+- **135 unit tests** (was 114) — added Remote Desktop connect coverage: `MainViewModel`
+  connect behaviour (credential pass-through, status mapping for both new error codes, no-op
+  without a result, most-recent-query wins, works while the password is hidden, Credential
+  Guard fallback copies the password), the `RdpSessionTarget` naming helpers (TERMSRV
+  target, local-account user name, mstsc arguments, unsafe-token rejection, target-name
+  inverse), and the two new `StatusMessages` mappings.
 - **114 unit tests** (was 113) — added `Query_WrapsDnAtCommas_NotInsideRdnValues` verifying that
   spaces inside RDN values become non-breaking and commas gain a trailing space as the wrap point.
 - Updated existing assertions for the new `DomainDisplay` format (`DOMAIN  CORP.LOCAL` /

@@ -131,10 +131,17 @@
             </Grid>
         </Border>
 
-        <!-- Rotate — destructive, so it uses the danger (outline) style and sits apart from the card. -->
-        <Button Grid.Row="4" Margin="0,16,0,0" HorizontalAlignment="Left" Content="_Expire password now"
-                Command="{Binding RotateCommand}" Style="{StaticResource DangerButtonStyle}"
-                Visibility="{Binding IsResultVisible, Converter={StaticResource BoolToVis}}" />
+        <!-- Actions on the result, kept apart from the card. Remote Desktop signs in with the
+             displayed LAPS credential (the staged credential clears when the session ends).
+             Expire is destructive, so it keeps the danger (outline) style. -->
+        <StackPanel Grid.Row="4" Margin="0,16,0,0" Orientation="Horizontal"
+                    Visibility="{Binding IsResultVisible, Converter={StaticResource BoolToVis}}">
+            <Button Content="_Remote Desktop" Command="{Binding ConnectCommand}"
+                    Style="{StaticResource AccentButtonStyle}"
+                    ToolTip="Starts an RDP session signed in with the displayed account and password" />
+            <Button Content="_Expire password now" Margin="8,0,0,0"
+                    Command="{Binding RotateCommand}" Style="{StaticResource DangerButtonStyle}" />
+        </StackPanel>
 
         <!-- Status line: a vector glyph + colour give success vs. error a non-colour-only cue.
              The text is a polite live region so screen readers announce each status change. -->

@@ -46,3 +46,24 @@ public interface ILapsService
     Task<Result> RotatePasswordAsync(
         LapsPasswordInfo current, CancellationToken ct = default);
 }
+
+/// <summary>
+/// Starts an interactive Remote Desktop session to a computer using an explicit credential
+/// (the queried LAPS account + password). Implementations stage the credential where the
+/// in-box RDP client picks it up (including NLA pre-authentication), launch the in-box
+/// <c>mstsc.exe</c>, and remove the staged credential again once the session process ends.
+/// Returns as soon as the client has been launched, not when the session closes.
+/// </summary>
+public interface IRdpConnectService
+{
+    Task<Result> ConnectAsync(
+        string computerName, string accountName, string password, CancellationToken ct = default);
+
+    /// <summary>
+    /// False when the client OS (Windows Defender Credential Guard / VBS) blocks the
+    /// delegation of saved credentials to Remote Desktop by design; the caller should then
+    /// hand the password to the user (e.g. via the clipboard) for interactive entry, since a
+    /// silent sign-in is impossible on such machines.
+    /// </summary>
+    bool CanUseSavedCredentials();
+}

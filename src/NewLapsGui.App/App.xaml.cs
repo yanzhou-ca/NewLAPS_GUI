@@ -6,6 +6,7 @@ using NewLapsGui.Core;
 using NewLapsGui.Core.Laps;
 using NewLapsGui.Infrastructure.Directory;
 using NewLapsGui.Infrastructure.Laps;
+using NewLapsGui.Infrastructure.RemoteDesktop;
 
 namespace NewLapsGui.App;
 
@@ -34,7 +35,10 @@ public partial class App : Application
         IDialogService dialogs = new DialogService(window);
         IDelayScheduler scheduler = new DelayScheduler(dispatcher);
 
-        var viewModel = new MainViewModel(laps, clipboard, dialogs, scheduler);
+        // Remote Desktop connect (stages the queried credential, launches the in-box mstsc).
+        IRdpConnectService rdp = new WindowsRdpConnector();
+
+        var viewModel = new MainViewModel(laps, clipboard, dialogs, scheduler, rdp);
         window.AttachViewModel(viewModel);
         window.Show();
     }

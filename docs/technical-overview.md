@@ -10,9 +10,10 @@ security/privacy guarantees. It reflects the **as-built** application.
 
 A single-window Windows desktop tool that retrieves and force-rotates the **local
 administrator password** of a domain-joined Windows computer from **on-premises Active
-Directory**. It supports both **Legacy LAPS** (`ms-Mcs-AdmPwd`) and **Windows LAPS**
+Directory**, and can launch a **Remote Desktop session signed in with the retrieved
+credential**. It supports both **Legacy LAPS** (`ms-Mcs-AdmPwd`) and **Windows LAPS**
 (`msLAPS-*`), in **cleartext** and **encrypted** form, and acts entirely as the **current
-logged-on Windows user** — it never prompts for or stores credentials.
+logged-on Windows user** — it never prompts for or stores credentials of its own.
 
 ---
 
@@ -26,6 +27,7 @@ logged-on Windows user** — it never prompts for or stores credentials.
 | MVVM | A tiny hand-rolled `ObservableObject` + `RelayCommand`/`AsyncRelayCommand` (no MVVM library) |
 | Directory access | LDAP via **`System.DirectoryServices.Protocols`** (in-box) |
 | Encrypted decryption | In-box **Windows LAPS** PowerShell module, invoked through `powershell.exe` (in-box) |
+| Remote Desktop connect | In-box **Credential Manager API** (`advapi32` P/Invoke) + in-box **`mstsc.exe`** |
 | JSON | In-box `System.Web.Script.Serialization.JavaScriptSerializer` (no third-party JSON) |
 | Tests | xUnit + NSubstitute; coverage via coverlet.msbuild |
 | Distribution | No-install, framework-dependent — the published folder is just the exe + 2 DLLs (~105 KB) |
@@ -52,13 +54,14 @@ NewLapsGui.App             (WPF: View, ViewModel, UI services, composition root)
 NewLapsGui.Tests           (xUnit unit tests; references Core, Infrastructure, App)
 ```
 
-- **`NewLapsGui.Core`** — all contracts (DTOs, enums, `Result`/`Result<T>`, the four
+- **`NewLapsGui.Core`** — all contracts (DTOs, enums, `Result`/`Result<T>`, the five
   interfaces), the orchestrating **`LapsService`**, the **`WindowsLapsJsonParser`**, and pure
   helpers (`LdapFilterEscaper`, `FileTimeConverter`). No LDAP, PowerShell, or UI references.
   This is where the testable logic lives.
 - **`NewLapsGui.Infrastructure`** — the I/O implementations: `LdapDirectoryService`
-  (`System.DirectoryServices.Protocols`) and `WindowsLapsPowerShellDecryptor` (child-process
-  `powershell.exe`). Each implements a `Core` interface.
+  (`System.DirectoryServices.Protocols`), `WindowsLapsPowerShellDecryptor` (child-process
+  `powershell.exe`), and `WindowsRdpConnector` (Credential Manager API + child-process
+  `mstsc.exe`). Each implements a `Core` interface.
 - **`NewLapsGui.App`** — the WPF app: `MainWindow` (View, binding only), `MainViewModel` (all
   UI behaviour), WPF UI services (`ClipboardService`, `DialogService`, `DelayScheduler`),
   `StatusMessages` (error-code → English text), the Fluent theme, and the **composition root**.
@@ -67,7 +70,7 @@ NewLapsGui.Tests           (xUnit unit tests; references Core, Infrastructure, A
 ### Dependency inversion
 
 Modules depend only on interfaces declared in `Core`, never on each other's concrete classes.
-The four contracts are:
+The five contracts are:
 
 | Interface | Responsibility | Concrete implementation |
 |---|---|---|
@@ -75,6 +78,7 @@ The four contracts are:
 | `ILapsDecryptor` | Retrieve + decrypt an encrypted Windows LAPS password | `WindowsLapsPowerShellDecryptor` (Infrastructure) |
 | `IWindowsLapsJsonParser` | Parse the `msLAPS-Password` cleartext JSON | `WindowsLapsJsonParser` (Core) |
 | `ILapsService` | Orchestrate the above into a result | `LapsService` (Core) |
+| `IRdpConnectService` | Stage the credential, launch `mstsc.exe`, clean up afterwards | `WindowsRdpConnector` (Infrastructure) |
 
 The concrete types are wired to the interfaces once, in `App.OnStartup` (the composition
 root). This keeps the orchestration logic and the ViewModel fully unit-testable with mocks.
@@ -112,6 +116,50 @@ Status: "Password expired. The computer will set a new one on its next refresh."
 
 Rotation **only marks the password expired in AD** — the client changes it on its next LAPS /
 Group Policy refresh. The tool never contacts the target computer.
+
+### RDP connect (sign in with the retrieved credential)
+
+```
+MainWindow → MainViewModel.ConnectCommand
+  → IRdpConnectService.ConnectAsync(computer, account, password)
+      → capture the user's existing TERMSRV/<computer> credential + UsernameHint, if any
+      → CredWrite TERMSRV/<computer>  (Domain Password type, "<computer>\<account>", blob)  [advapi32]
+      → write HKCU\...\Terminal Server Client\Servers\<computer>\UsernameHint
+      → launch mstsc.exe /v:<computer>                                              [in-box]
+      → track the session; when the launched mstsc process exits:
+          restore the displaced state, or delete the staged credential + UsernameHint
+  ← Result (as soon as the client has launched, not when the session closes)
+```
+
+The RDP client signs in silently only when **both** halves of the state its own "Remember
+me" writes are present: the `TERMSRV/<computer>` credential (consulted by mstsc / CredSSP /
+NLA) **and** the per-server `UsernameHint` registry value. Staging the credential alone makes
+the client fall back to an interactive prompt ("the logon attempt failed" + a "Remember me"
+checkbox), so the connector stages both — and removes both again as soon as the session
+process ends. Nothing is ever remembered, which matters because LAPS passwords rotate and a
+persisted credential would go stale (and fail the next connect). The credential is written
+through the Credential Manager **API** with the same Enterprise persistence `cmdkey` uses —
+the password travels as an in-memory blob and never appears on a command line, which also
+keeps passwords containing quotes or backslashes safe. The account is always staged in
+local-account form (`<computer>\<account>` — the only down-level form the Credential Manager
+accepts for Domain Password entries), because LAPS accounts live in the target's SAM, not in
+the domain. If the tool exits before the session does, a process-exit hook removes anything
+still staged (best effort).
+
+**Credential Guard degradation.** On client machines running Windows Defender Credential
+Guard, the OS refuses to delegate *saved* credentials to Remote Desktop by design — the
+client shows "Windows Defender Credential Guard does not allow using saved credentials" and
+falls back to an interactive prompt regardless of any staged state. Worse, the mere presence
+of staged state makes that prompt default its "Remember me" checkbox to checked. Since a
+rotated LAPS password must never be remembered, the connector detects Credential Guard
+(`CredentialGuardState`: the VBS scenario / `LsaCfgFlags` registry values) via
+`IRdpConnectService.CanUseSavedCredentials()` and, when blocked, stages **nothing**: the
+prompt appears fresh with the checkbox unchecked. The ViewModel then hands the user the
+exact user name to type (`<computer>\<account>`) and copies the password to the clipboard
+with the same 30-second compare-before-clear hygiene as Copy, so the sign-in is one Ctrl+V
+away. A silent sign-in on such machines is impossible at the OS layer. On both paths the
+session-end cleanup removes any `TERMSRV/<host>` credential / `UsernameHint` that appeared
+during the session — including anything a manually checked "Remember me" wrote.
 
 ---
 
@@ -205,7 +253,7 @@ problems. Operations return a `Result` / `Result<T>` carrying:
 
 `NotDomainJoined`, `DomainControllerUnreachable`, `ComputerNotFound`, `NoLapsPassword`,
 `ReadAccessDenied`, `NotAuthorizedDecryptor`, `DecryptionFailed`, `RotateAccessDenied`,
-`LapsToolingUnavailable`, `Unknown`.
+`LapsToolingUnavailable`, `RdpClientUnavailable`, `RdpCredentialStoreFailed`, `Unknown`.
 
 The App layer maps each code to an English status string (`StatusMessages`); Core and
 Infrastructure never build user-facing text. LDAP and PowerShell failures are translated to
@@ -217,15 +265,24 @@ these codes by small, pure, unit-tested mappers (`LdapErrorMapper`, `LapsDecrypt
 
 These are enforced by design:
 
-- **Integrated authentication only.** Every read, decryption, and rotation runs as the current
-  Windows user (Kerberos/NTLM). The tool never prompts for, displays, caches, or stores any
-  credential, and offers no "run as another user".
+- **Integrated authentication for all AD operations.** Every read, decryption, and rotation
+  runs as the current Windows user (Kerberos/NTLM). The tool never prompts for or stores
+  credentials of its own, and offers no "run as another user". The single deliberate
+  exception is the **RDP connect**, which hands the *queried LAPS* credential to the in-box
+  RDP client (see the staging bullet below) — no other credential is ever touched.
 - **Least privilege.** The tool grants no access of its own — an operation succeeds only if the
   operator's AD account is already authorized (read the confidential password attribute, be an
   authorized decryptor, or have write access to the expiration attribute).
 - **No persistence of secrets.** The password lives only in memory while displayed. It is
-  cleared (masked) at the start of every new query. Nothing is written to disk; there is **no
-  logging**, no caching, and no query history.
+  cleared (masked) at the start of every new query. Nothing is written to a file; there is
+  **no logging**, no caching, and no query history. The RDP credential exists only in the
+  Credential Manager while its session runs (see below).
+- **RDP credential staging is bounded.** The credential and the per-server `UsernameHint` are
+  written via in-box APIs (the password as an in-memory blob — never a command line), removed
+  as soon as the session process ends, and any displaced pre-existing state is captured first
+  and restored. Nothing is ever left remembered — a rotated LAPS password must never sit in
+  the credential store. A process-exit hook removes anything still staged. The staged entry
+  is the same `TERMSRV/<computer>` kind the RDP client itself manages.
 - **No password history.** The LAPS `*History` attributes are never requested or shown.
 - **LDAP injection prevention.** Every user-supplied value placed in an LDAP filter is escaped
   per **RFC 4515** (`LdapFilterEscaper`).
@@ -246,7 +303,8 @@ These are enforced by design:
 the UI thread (directory and PowerShell work is dispatched to a background thread). The ViewModel
 awaits them; the WPF UI services (`ClipboardService`, `DelayScheduler`) marshal their callbacks
 back to the UI thread via the `Dispatcher`. The 30-second clipboard timer is a one-shot
-`DispatcherTimer`.
+`DispatcherTimer`. The RDP connect launches `mstsc.exe` and waits for it on a background thread
+solely to trigger the credential cleanup when the session ends.
 
 ---
 

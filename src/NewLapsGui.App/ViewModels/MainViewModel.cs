@@ -31,6 +31,7 @@ public sealed class MainViewModel : ObservableObject
     private readonly IClipboardService _clipboard;
     private readonly IDialogService _dialogs;
     private readonly IDelayScheduler _scheduler;
+    private readonly IRdpConnectService _rdp;
 
     private string _password = string.Empty;
     private LapsPasswordInfo? _current;
@@ -40,17 +41,20 @@ public sealed class MainViewModel : ObservableObject
         ILapsService laps,
         IClipboardService clipboard,
         IDialogService dialogs,
-        IDelayScheduler scheduler)
+        IDelayScheduler scheduler,
+        IRdpConnectService rdp)
     {
         _laps = laps;
         _clipboard = clipboard;
         _dialogs = dialogs;
         _scheduler = scheduler;
+        _rdp = rdp;
 
         QueryCommand = new AsyncRelayCommand(QueryAsync, onError: OnCommandFault);
         ToggleRevealCommand = new RelayCommand(ToggleReveal);
         CopyCommand = new AsyncRelayCommand(CopyAsync, onError: OnCommandFault);
         RotateCommand = new AsyncRelayCommand(RotateAsync, onError: OnCommandFault);
+        ConnectCommand = new AsyncRelayCommand(ConnectAsync, onError: OnCommandFault);
     }
 
     // ---- bound state ----
@@ -138,6 +142,7 @@ public sealed class MainViewModel : ObservableObject
     public IRelayCommand ToggleRevealCommand { get; }
     public IAsyncRelayCommand CopyCommand { get; }
     public IAsyncRelayCommand RotateCommand { get; }
+    public IAsyncRelayCommand ConnectCommand { get; }
 
     /// <summary>Detects the current domain and sets the domain label / <see cref="CanQuery"/>.</summary>
     public void Initialize()
@@ -213,6 +218,17 @@ public sealed class MainViewModel : ObservableObject
             return Task.CompletedTask;
         }
 
+        CopyPasswordToClipboard();
+        SetStatus("Password copied; clipboard clears in 30 seconds.", StatusSeverity.Success);
+        return Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// Puts the current password on the clipboard with the 30-second compare-before-clear
+    /// auto-wipe; reused by Copy and by the Credential Guard connect fallback.
+    /// </summary>
+    private void CopyPasswordToClipboard()
+    {
         _clipboard.SetText(_password);
 
         // Reset any pending auto-clear so a fresh copy gets the full window.
@@ -227,9 +243,6 @@ public sealed class MainViewModel : ObservableObject
                 _clipboard.Clear();
             }
         });
-
-        SetStatus("Password copied; clipboard clears in 30 seconds.", StatusSeverity.Success);
-        return Task.CompletedTask;
     }
 
     private async Task RotateAsync()
@@ -257,6 +270,53 @@ public sealed class MainViewModel : ObservableObject
             {
                 SetStatus("Password expired. The computer will set a new one on its next refresh.",
                     StatusSeverity.Success);
+            }
+            else
+            {
+                SetStatus(StatusMessages.Get(result.ErrorCode), StatusSeverity.Error);
+            }
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    private async Task ConnectAsync()
+    {
+        if (_current is null || _password.Length == 0)
+        {
+            return;
+        }
+
+        IsBusy = true;
+        SetStatus("Starting Remote Desktop…");
+        try
+        {
+            Result result = await _rdp.ConnectAsync(_current.ComputerName, _current.AccountName, _password);
+            if (result.IsSuccess)
+            {
+                if (_rdp.CanUseSavedCredentials())
+                {
+                    SetStatus(
+                        $"Remote Desktop started for {_current.ComputerName}. The staged credential "
+                            + "is removed when the session ends.",
+                        StatusSeverity.Success);
+                }
+                else
+                {
+                    // Credential Guard blocks saved credentials by design, and any staged
+                    // state would make the fallback prompt default "Remember me" to checked —
+                    // so the connector staged nothing. Hand the user the user name to type
+                    // and make the password one paste away (same 30 s clipboard hygiene).
+                    CopyPasswordToClipboard();
+                    SetStatus(
+                        $"Credential Guard blocks saved credentials on this PC: in the Windows "
+                            + $"Security prompt enter {_current.ComputerName}\\{_current.AccountName}, "
+                            + "then paste the copied password (Ctrl+V). Clipboard clears in 30 "
+                            + "seconds; nothing is remembered.",
+                        StatusSeverity.Success);
+                }
             }
             else
             {
