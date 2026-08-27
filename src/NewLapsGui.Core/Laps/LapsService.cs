@@ -8,6 +8,19 @@ namespace NewLapsGui.Core.Laps;
 /// </summary>
 public sealed class LapsService : ILapsService
 {
+    /// <summary>Below this many characters a prefix matches too many unrelated computers to be
+    /// useful as a "did you mean" hint, so the service short-circuits without touching the
+    /// directory.</summary>
+    private const int MinSuggestionPrefixLength = 3;
+
+    /// <summary>The service fetches one extra name beyond what the UI displays so the caller can
+    /// tell whether the list was truncated (and append "…" to invite the user to narrow).</summary>
+    public const int MaxSuggestionFetch = 6;
+
+    /// <summary>The <c>userAccountControl</c> flag that marks an account disabled
+    /// (UF_ACCOUNTDISABLE).</summary>
+    private const long UserAccountControlDisabledFlag = 0x2;
+
     private readonly IDirectoryService _directory;
     private readonly ILapsDecryptor _decryptor;
     private readonly IWindowsLapsJsonParser _jsonParser;
@@ -47,7 +60,17 @@ public sealed class LapsService : ILapsService
         }
         else
         {
-            return Result<LapsPasswordInfo>.Failure(LapsErrorCode.NoLapsPassword);
+            // The LAPS password attributes are confidential: without read permission AD omits
+            // them silently (no error is returned). But the expiration attributes are not
+            // confidential and are readable by default, so their presence proves LAPS has
+            // managed this machine. Distinguish "never enrolled / policy not applied" (nothing
+            // at all) from "managed but no readable password" (expiration present, password
+            // attribute omitted or removed).
+            bool anyExpiration =
+                attrs.LegacyExpirationFileTime.HasValue ||
+                attrs.WindowsExpirationFileTime.HasValue;
+            return Result<LapsPasswordInfo>.Failure(
+                anyExpiration ? LapsErrorCode.LapsPasswordNotVisible : LapsErrorCode.NoLapsPassword);
         }
 
         // Resolve the credential (account + password) for the chosen source.
@@ -88,15 +111,40 @@ public sealed class LapsService : ILapsService
             ? FileTimeConverter.FromFileTime(attrs.LegacyExpirationFileTime)
             : FileTimeConverter.FromFileTime(attrs.WindowsExpirationFileTime);
 
+        // General computer context for the result card. lastLogonTimestamp is replicated with a
+        // ~14-day lag, so LastLogonTime is an approximation the UI labels as such; the disabled
+        // bit is read from userAccountControl.
+        var context = new ComputerContext(
+            attrs.OperatingSystem,
+            attrs.OperatingSystemVersion,
+            FileTimeConverter.FromFileTime(attrs.LastLogonFileTime),
+            attrs.UserAccountControl.HasValue
+                && (attrs.UserAccountControl.Value & UserAccountControlDisabledFlag) != 0);
+
         return Result<LapsPasswordInfo>.Success(new LapsPasswordInfo(
             attrs.ComputerName,
             attrs.DistinguishedName,
             cred.AccountName,
             cred.Password,
             expiration,
-            source));
+            source,
+            context));
     }
 
     public Task<Result> RotatePasswordAsync(LapsPasswordInfo current, CancellationToken ct = default)
         => _directory.MarkPasswordExpiredAsync(current.ComputerDistinguishedName, current.Source, ct);
+
+    public Task<Result<IReadOnlyList<string>>> SuggestComputerNamesAsync(
+        string shortHostName, CancellationToken ct = default)
+    {
+        // Short prefixes produce noise (a 1–2 char prefix matches too many unrelated computers);
+        // don't bother the directory for them — return an empty list synchronously.
+        string prefix = (shortHostName ?? string.Empty).Trim();
+        if (prefix.Length < MinSuggestionPrefixLength)
+        {
+            return Task.FromResult(Result<IReadOnlyList<string>>.Success(Array.Empty<string>()));
+        }
+
+        return _directory.FindSimilarComputerNamesAsync(prefix, MaxSuggestionFetch, ct);
+    }
 }

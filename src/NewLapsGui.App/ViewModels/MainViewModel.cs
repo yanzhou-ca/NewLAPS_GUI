@@ -1,4 +1,3 @@
-using System.Globalization;
 using NewLapsGui.App.Mvvm;
 using NewLapsGui.App.Services;
 using NewLapsGui.Core;
@@ -26,6 +25,11 @@ public enum StatusSeverity
 public sealed class MainViewModel : ObservableObject
 {
     private static readonly TimeSpan ClipboardClearDelay = TimeSpan.FromSeconds(30);
+
+    /// <summary>How many names the "did you mean" line lists before appending "…" to invite the
+    /// user to narrow. The service fetches one more (see <c>LapsService.MaxSuggestionFetch</c>)
+    /// so truncation is detectable.</summary>
+    private const int MaxDisplayedSuggestions = 5;
 
     private readonly ILapsService _laps;
     private readonly IClipboardService _clipboard;
@@ -101,11 +105,36 @@ public sealed class MainViewModel : ObservableObject
     private string _expiresDisplay = string.Empty;
     public string ExpiresDisplay { get => _expiresDisplay; private set => SetProperty(ref _expiresDisplay, value); }
 
+    /// <summary>
+    /// Attention state of <see cref="ExpiresDisplay"/> (Never/Ok/Soon/Expired) so the View can
+    /// colour the Expires value — mirroring how <see cref="StatusSeverity"/> drives the status
+    /// line's colour. The text always carries the meaning; the colour only reinforces it.
+    /// </summary>
+    private ExpirationState _expirationState;
+    public ExpirationState ExpirationState { get => _expirationState; private set => SetProperty(ref _expirationState, value); }
+
     private string _sourceDisplay = string.Empty;
     public string SourceDisplay { get => _sourceDisplay; private set => SetProperty(ref _sourceDisplay, value); }
 
     private string _computerDnDisplay = string.Empty;
     public string ComputerDnDisplay { get => _computerDnDisplay; private set => SetProperty(ref _computerDnDisplay, value); }
+
+    private string _osDisplay = string.Empty;
+    public string OsDisplay { get => _osDisplay; private set => SetProperty(ref _osDisplay, value); }
+
+    private string _lastLogonDisplay = string.Empty;
+    public string LastLogonDisplay { get => _lastLogonDisplay; private set => SetProperty(ref _lastLogonDisplay, value); }
+
+    private string _accountStateDisplay = string.Empty;
+    public string AccountStateDisplay { get => _accountStateDisplay; private set => SetProperty(ref _accountStateDisplay, value); }
+
+    /// <summary>
+    /// True when the queried computer's AD account is disabled. Drives both the visibility and
+    /// the red colour of the "Computer account" row — the row only appears when there is a
+    /// problem to surface, so a healthy machine does not carry an "Active" row of noise.
+    /// </summary>
+    private bool _isAccountDisabled;
+    public bool IsAccountDisabled { get => _isAccountDisabled; private set => SetProperty(ref _isAccountDisabled, value); }
 
     private bool _isPasswordRevealed;
     public bool IsPasswordRevealed
@@ -168,15 +197,20 @@ public sealed class MainViewModel : ObservableObject
 
     private async Task QueryAsync()
     {
-        // Mask the previously displayed password before starting (proposal §6.7 — no idle timer).
-        MaskCurrentResult();
-
         string host = (ComputerNameInput ?? string.Empty).Trim();
         if (host.Length == 0)
         {
             SetStatus("Enter a computer name to query.");
             return;
         }
+
+        await RunQueryAsync(host);
+    }
+
+    private async Task RunQueryAsync(string host)
+    {
+        // Mask the previously displayed password before starting (proposal §6.7 — no idle timer).
+        MaskCurrentResult();
 
         IsBusy = true;
         SetStatus("Querying…");
@@ -189,9 +223,17 @@ public sealed class MainViewModel : ObservableObject
                 _current = info;
                 _password = info.Password;
                 AccountName = info.AccountName;
-                ExpiresDisplay = FormatExpiration(info.ExpirationTime);
+                (string expiresDisplay, ExpirationState expirationState) =
+                    ExpirationFormatter.Format(info.ExpirationTime, DateTimeOffset.Now);
+                ExpiresDisplay = expiresDisplay;
+                ExpirationState = expirationState;
                 SourceDisplay = DescribeSource(info.Source);
                 ComputerDnDisplay = FormatDn(info.ComputerDistinguishedName);
+                ComputerContext context = info.Context ?? new ComputerContext(null, null, null, false);
+                OsDisplay = FormatOs(context);
+                LastLogonDisplay = LastLogonFormatter.Format(context.LastLogonTime, DateTimeOffset.Now);
+                IsAccountDisabled = context.IsAccountDisabled;
+                AccountStateDisplay = context.IsAccountDisabled ? "Disabled" : "Active";
                 IsPasswordRevealed = true; // shown in cleartext immediately on success
                 IsResultVisible = true;
                 OnPropertyChanged(nameof(PasswordDisplay));
@@ -200,13 +242,47 @@ public sealed class MainViewModel : ObservableObject
             }
             else
             {
-                SetStatus(StatusMessages.Get(result.ErrorCode), StatusSeverity.Error);
+                // On ComputerNotFound, do a best-effort "did you mean" lookup before showing the
+                // status (still within IsBusy, so the progress bar keeps the wait honest) and set
+                // the final message once — no flicker from showing the bare error then replacing.
+                string message = result.ErrorCode == LapsErrorCode.ComputerNotFound
+                    ? await ComposeComputerNotFoundStatusAsync(host)
+                    : StatusMessages.Get(result.ErrorCode);
+                SetStatus(message, StatusSeverity.Error);
             }
         }
         finally
         {
             IsBusy = false;
         }
+    }
+
+    /// <summary>
+    /// Composes the "did you mean" line for a failed exact-name lookup. Asks the service for
+    /// similar names (prefix-only, bounded); any failure or empty result degrades to the plain
+    /// "no computer found" message — the suggestion lookup must never mask the original error.
+    /// </summary>
+    private async Task<string> ComposeComputerNotFoundStatusAsync(string host)
+    {
+        Result<IReadOnlyList<string>> suggestions = await _laps.SuggestComputerNamesAsync(host);
+        IReadOnlyList<string>? names = suggestions.IsSuccess ? suggestions.Value : null;
+        if (names is null || names.Count == 0)
+        {
+            return StatusMessages.Get(LapsErrorCode.ComputerNotFound);
+        }
+
+        bool truncated = names.Count > MaxDisplayedSuggestions;
+        var shown = names.Take(MaxDisplayedSuggestions).ToList();
+        string joined = truncated
+            ? string.Join(", ", shown) + " …"
+            : shown.Count switch
+            {
+                1 => shown[0],
+                2 => shown[0] + " or " + shown[1],
+                _ => string.Join(", ", shown.Take(shown.Count - 1)) + ", or " + shown[shown.Count - 1],
+            };
+
+        return StatusMessages.Get(LapsErrorCode.ComputerNotFound) + " Did you mean: " + joined + "?";
     }
 
     private void ToggleReveal() => IsPasswordRevealed = !IsPasswordRevealed;
@@ -268,7 +344,14 @@ public sealed class MainViewModel : ObservableObject
             Result result = await _laps.RotatePasswordAsync(_current);
             if (result.IsSuccess)
             {
-                SetStatus("Password expired. The computer will set a new one on its next refresh.",
+                // The displayed expiration is stale: the attribute was just set to expired.
+                // Reflect it locally instead of showing the old future time until a new query.
+                ExpiresDisplay = "Expired";
+                ExpirationState = ExpirationState.Expired;
+                SetStatus(
+                    "Password expired. The computer will set a new one on its next Group Policy "
+                        + "refresh — typically within about two hours. Query again to check for the "
+                        + "new password; running gpupdate on the client forces an earlier rotation.",
                     StatusSeverity.Success);
             }
             else
@@ -305,16 +388,16 @@ public sealed class MainViewModel : ObservableObject
                 }
                 else
                 {
-                    // Credential Guard blocks saved credentials by design, and any staged
-                    // state would make the fallback prompt default "Remember me" to checked —
-                    // so the connector staged nothing. Hand the user the user name to type
-                    // and make the password one paste away (same 30 s clipboard hygiene).
+                    // Credential Guard blocks saved credentials by design, so the connector
+                    // staged only the user-name hint (no credential: that would check
+                    // "Remember me"). The prompt shows the LAPS account pre-filled; make the
+                    // password one paste away (same 30 s clipboard hygiene).
                     CopyPasswordToClipboard();
                     SetStatus(
-                        $"Credential Guard blocks saved credentials on this PC: in the Windows "
-                            + $"Security prompt enter {_current.ComputerName}\\{_current.AccountName}, "
-                            + "then paste the copied password (Ctrl+V). Clipboard clears in 30 "
-                            + "seconds; nothing is remembered.",
+                        $"Credential Guard blocks saved credentials on this PC: the Windows "
+                            + $"Security prompt shows {_current.ComputerName}\\{_current.AccountName} "
+                            + "pre-filled — paste the copied password (Ctrl+V). Nothing is "
+                            + "remembered; clipboard clears in 30 seconds.",
                         StatusSeverity.Success);
                 }
             }
@@ -335,6 +418,11 @@ public sealed class MainViewModel : ObservableObject
         _password = string.Empty;
         IsResultVisible = false;
         IsPasswordRevealed = false;
+        ExpirationState = ExpirationState.Never;
+        OsDisplay = string.Empty;
+        LastLogonDisplay = string.Empty;
+        AccountStateDisplay = string.Empty;
+        IsAccountDisabled = false;
         OnPropertyChanged(nameof(PasswordDisplay));
         OnPropertyChanged(nameof(PasswordAutomationName));
     }
@@ -362,19 +450,30 @@ public sealed class MainViewModel : ObservableObject
     private static string FormatDn(string distinguishedName)
         => distinguishedName.Replace(" ", " ").Replace(",", ", ");
 
-    private static string FormatExpiration(DateTimeOffset? expiration)
+    /// <summary>
+    /// Combines the OS name and version ("Windows 10 Pro · 10.0 (19045)"). Either part may be
+    /// absent on a computer object; when both are missing the row shows a quiet dash.
+    /// </summary>
+    private static string FormatOs(ComputerContext context)
     {
-        if (expiration is null)
+        string? os = context.OperatingSystem;
+        string? version = context.OperatingSystemVersion;
+        if (os is null && version is null)
         {
-            return "Never";
+            return "—";
         }
 
-        if (expiration.Value < DateTimeOffset.Now)
+        if (os is null)
         {
-            return "Expired";
+            return version!;
         }
 
-        return expiration.Value.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
+        if (version is null)
+        {
+            return os;
+        }
+
+        return os + " · " + version;
     }
 
     private static string DescribeSource(LapsSource source) => source switch

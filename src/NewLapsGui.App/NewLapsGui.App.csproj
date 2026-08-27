@@ -22,4 +22,9 @@
     <ProjectReference Include="..\NewLapsGui.Infrastructure\NewLapsGui.Infrastructure.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- Lets the test project exercise internal helpers (e.g. WindowBackdrop.IsWindows11). -->
+    <InternalsVisibleTo Include="NewLapsGui.Tests" />
+  </ItemGroup>
+
 </Project>

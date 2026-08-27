@@ -12,6 +12,16 @@ public interface IDirectoryService
     Task<Result<ComputerLapsAttributes>> FindComputerAsync(
         string shortHostName, CancellationToken ct = default);
 
+    /// <summary>
+    /// Best-effort prefix lookup of computer short names, for "did you mean" suggestions when an
+    /// exact <see cref="FindComputerAsync"/> lookup fails (detailed-design §5). Prefix-only (no
+    /// substring) so it stays index-friendly and bounded — never a directory browser. Returns at
+    /// most <paramref name="maxResults"/> names; the caller may request one extra to detect
+    /// truncation. Never throws; expected failures are returned as a <see cref="Result{T}"/>.
+    /// </summary>
+    Task<Result<IReadOnlyList<string>>> FindSimilarComputerNamesAsync(
+        string namePrefix, int maxResults, CancellationToken ct = default);
+
     Task<Result> MarkPasswordExpiredAsync(
         string computerDistinguishedName, LapsSource source, CancellationToken ct = default);
 }
@@ -41,6 +51,16 @@ public interface ILapsService
     Result<DomainInfo> GetCurrentDomain();
 
     Task<Result<LapsPasswordInfo>> GetPasswordAsync(
+        string shortHostName, CancellationToken ct = default);
+
+    /// <summary>
+    /// Best-effort "did you mean" suggestions for a host name whose exact lookup returned
+    /// <see cref="LapsErrorCode.ComputerNotFound"/>. Returns computer short names that share a
+    /// prefix with <paramref name="shortHostName"/> (bounded, prefix-only). A short input (below
+    /// the service's minimum prefix length) returns an empty list without contacting the
+    /// directory — short prefixes are noise. Never throws.
+    /// </summary>
+    Task<Result<IReadOnlyList<string>>> SuggestComputerNamesAsync(
         string shortHostName, CancellationToken ct = default);
 
     Task<Result> RotatePasswordAsync(

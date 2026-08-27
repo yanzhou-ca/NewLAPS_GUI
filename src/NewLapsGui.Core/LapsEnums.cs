@@ -28,6 +28,17 @@ public enum LapsErrorCode
     DomainControllerUnreachable,
     ComputerNotFound,
     NoLapsPassword,
+
+    /// <summary>
+    /// A LAPS expiration attribute is present (so LAPS has managed this computer) but no password
+    /// attribute is readable. The confidential password attributes are omitted silently by AD when
+    /// the operator lacks read permission (no error is returned), so this distinguishes "managed but
+    /// not readable to you" from <see cref="NoLapsPassword"/> (no LAPS data at all). It also covers a
+    /// password that was removed while the expiration attribute lingered. Distinct from
+    /// <see cref="ReadAccessDenied"/>, which is reserved for the rarer case where the computer
+    /// object itself is denied.
+    /// </summary>
+    LapsPasswordNotVisible,
     ReadAccessDenied,
     NotAuthorizedDecryptor,
     DecryptionFailed,
@@ -35,5 +46,13 @@ public enum LapsErrorCode
     LapsToolingUnavailable,
     RdpClientUnavailable,
     RdpCredentialStoreFailed,
+
+    /// <summary>
+    /// The pre-connect probe could not reach the queried host on the Remote Desktop port (3389)
+    /// — the host is offline, Remote Desktop is not enabled on it, or the port is blocked. No
+    /// credential was staged and the RDP client was not launched; the displayed password remains
+    /// available to copy for a manual connection (e.g. via an RD Gateway).
+    /// </summary>
+    RdpHostUnreachable,
     Unknown
 }

@@ -8,6 +8,143 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [3.1.0] — 2026-08-27
+
+### Added
+
+- **Win11 window treatments** — the title bar now follows the app theme (dark when the app is
+  dark) via `DWMWA_USE_IMMERSIVE_DARK_MODE`, and on Windows 11 the window uses the **Mica**
+  backdrop material (`DWMWA_SYSTEMBACKDROP_TYPE`) with a transparent client area so the material
+  shows through. On Windows 10 both degrade gracefully (the attributes are ignored and the solid
+  Fluent surface is kept). Applied to the main window (Mica + title bar) and to dialogs
+  (title bar).
+- **Dark theme (follows Windows)** — the UI now follows the system app theme: when Windows apps
+  are set to dark the tool renders dark (light otherwise), with no setting and no persistence,
+  matching the no-config philosophy. The colour tokens were split out of `Fluent.xaml` into
+  `Theme.Light.xaml` / `Theme.Dark.xaml`; at startup `App.xaml.cs` reads `AppsUseLightTheme` from
+  the registry and merges the matching token dictionary before `Fluent.xaml`, whose `StaticResource`
+  brush references resolve against it. Applied at startup only — restart to reflect an OS theme
+  change. The dark palette approximates Fluent 2 dark (contrast to be eyeballed).
+- **Richer computer context on the result card** — the query now also reads four standard,
+  non-confidential computer attributes in the same LDAP round-trip and shows three new rows:
+  **Operating system** (name · build), **Last AD logon** ("about N days ago" / "today" / "Never";
+  from the replicated `lastLogonTimestamp`, which can lag ~14 days, so the phrasing is
+  approximate), and **Computer account**, which appears in red only when the account is disabled
+  (`userAccountControl` UF_ACCOUNTDISABLE) so a healthy machine carries no "Active" noise. The
+  Legacy "0" never-logged-on sentinel (decoded to 1601) shows "Never". Shown on the success path
+  only; RDP/WinRM enablement is intentionally not surfaced (it is not an AD attribute; RDP
+  reachability is covered by the pre-connect probe).
+- **Expiration "expires in N days" + attention colours** — the Expires row now pairs the precise
+  local timestamp with a glance-ready relative phrase ("2026-09-01 14:30 · in 6 days"), and is
+  coloured by attention state: amber when the password expires within a few days (the "soon"
+  threshold, a single tunable constant, default 3 days) and red when already expired
+  ("Expired · 3 days ago"). The Legacy "0" reset sentinel (decoded to 1601) is shown as a bare
+  "Expired" rather than an absurd "N days ago"; "Never" is unchanged. A new `ExpirationState`
+  (Never/Ok/Soon/Expired) drives the View's colour via DataTriggers, mirroring the status line's
+  `StatusSeverity` pattern; the text always carries the meaning so colour is never the sole cue.
+- **Pre-connect Remote Desktop reachability check** — before staging the queried LAPS credential or
+  launching `mstsc.exe`, the connector now probes the target's Remote Desktop port (3389) with a
+  short timeout. When the host is unreachable — offline, Remote Desktop disabled, or the port
+  blocked — the connect fails fast with a clear status (`RdpHostUnreachable`) instead of opening the
+  RDP client into a connection timeout, and no credential is staged for a host that cannot be
+  reached. The displayed password remains visible so it can be copied for a manual connection (e.g.
+  via an RD Gateway). A new error code `RdpHostUnreachable` and its status message were added. On
+  non-standard RDP ports or gateway-only reachability the probe intentionally declines and defers to
+  the manual-copy fallback.
+- **Richer "no password" diagnostics** — `NoLapsPassword` is now split into two cases when a
+  computer has no readable password. `NoLapsPassword` is returned when there is no LAPS data
+  at all (the client policy may not have applied); a new `LapsPasswordNotVisible` is returned
+  when a LAPS expiration attribute is present — proof that LAPS has managed the machine — but
+  the confidential password attribute was omitted (insufficient read permission) or removed.
+  The LAPS password attributes are confidential, so without read permission AD omits them
+  silently rather than erroring; the non-confidential expiration attributes are the evidence
+  that lets the service distinguish "never enrolled" from "managed but not readable to you".
+- **Rotation closed loop** — after **Expire password now** succeeds, the result card's
+  expiration immediately shows **Expired** (instead of the stale future time), and the status
+  line explains when the client will rotate and to query again to see the new password with a
+  future expiration once the client has rotated. The expiration attribute is the rotation
+  signal — no password history is read or stored.
+- **"Did you mean" name suggestions** — when an exact lookup returns `ComputerNotFound`, the
+  status line now lists up to five similar computer names (prefix match) so a typo is easy to
+  spot; if more match, "…" invites the user to narrow. Prefix-only and capped, so it stays
+  index-friendly and never becomes a directory browser; a suggestion failure never masks the
+  original error. Short inputs (below three characters) skip the directory.
+
+### Changed
+
+- **Fluent polish** — the accent (primary) button gains the Fluent 2 1px darker inner bottom edge
+  (hidden when pressed or disabled), and the result-card rows get more vertical breathing room
+  (inter-row spacing 8→12) to reduce visual density.
+- **`NoLapsPassword` status wording** now appends "The LAPS policy may not have applied to this
+  computer yet." so the most likely cause is named, instead of the bare "no password stored".
+- **Expire success status message** now states the timing ("next Group Policy refresh —
+  typically within about two hours") and points to querying again (with a gpupdate hint),
+  instead of the bare "on its next refresh".
+
+### Fixed
+
+- **Legacy LAPS expiration value `0` displayed as "Never" instead of "Expired"** — `0` is the
+  LAPS expired/reset sentinel (the value the tool itself writes to force rotation), but
+  `FileTimeConverter` mapped it to null like "never expires". It now converts to a past
+  instant so the UI shows "Expired" — required for the rotation closed loop to read correctly
+  on legacy deployments while waiting for the client to rotate. `long.MaxValue` remains the
+  "never expires" sentinel.
+
+### Tests
+
+- **189 unit tests** (was 184) — added `WindowBackdrop.IsWindows11` build-threshold coverage
+  (Win11 builds → true; Win10 builds → false).
+- **184 unit tests** (was 186) — removed the two `Refresh` command tests when the Refresh button
+  was dropped (rotation re-check is now via Query).
+- **186 unit tests** (was 182) — added `SystemTheme.IsDarkTheme` coverage (0→dark; 1, null, and
+  any other value → light, the safe default).
+- **182 unit tests** (was 166) — added `LastLogonFormatter` coverage (null/never, the 1601
+  never-logged-on sentinel, same-day "today", 1-day singular, N-days plural); `LapsService`
+  computer-context flow (OS/version pass-through, lastLogon FILETIME→DateTimeOffset, the
+  UF_ACCOUNTDISABLE bit both ways, and an all-absent empty context); and `MainViewModel` context
+  display (combined OS, dash when absent, never/old last logon, disabled vs active account state).
+- **166 unit tests** (was 152) — added `ExpirationFormatter` coverage (null/never, far-future Ok,
+  the soon-threshold boundary on both sides, 1-day/under-a-day singular forms, recent-past
+  "N days ago", and the Legacy 1601 sentinel → bare "Expired"); added `MainViewModel` state
+  coverage (past→Expired, 2-day→Soon, 30-day→Ok, null→Never, rotate→Expired) and rewrote the two
+  expiration-display assertions that the new relative-suffix format changed to assert state +
+  Contains (the relative phrase is non-deterministic under `(int)TotalDays` truncation when built
+  from `UtcNow`).
+- **152 unit tests** (was 146) — added pre-connect probe coverage: `TcpRdpPortProbe` short-circuits
+  unsafe host names without connecting (in-gate) plus loopback open/closed-port reachability
+  (Integration); `WindowsRdpConnector` failing fast with `RdpHostUnreachable` when the probe reports
+  the host unreachable, proving the early return happens before any credential staging;
+  `MainViewModel` mapping the new code to its status while keeping the already-displayed password
+  visible; and the `RdpHostUnreachable` case in the `StatusMessages` distinctness theory.
+- **146 unit tests** (was 141) — added `LapsService` coverage for the suggestion path
+  (delegation to the directory with the prefix + one-extra fetch, and the below-minimum-prefix
+  short-circuit) and `MainViewModel` coverage for the did-you-mean flow (suggestions appended to
+  the ComputerNotFound status, a suggest failure falls back to the plain message, non-
+  `ComputerNotFound` errors do not trigger a suggest call).
+- **141 unit tests** (was 137) — added `MainViewModel` coverage for the rotation closed loop
+  (expire marks the displayed expiration "Expired", a failed expire leaves it unchanged,
+  Refresh re-runs the lookup for the last queried host even if the input box changed, Refresh
+  without a prior query is a no-op); updated the two `0` FILETIME sentinel tests to assert a
+  past instant ("Expired") instead of null ("Never").
+- **137 unit tests** (was 135) — added `LapsService` coverage for the two new "no readable
+  password" branches (only-legacy-expiration and only-windows-expiration →
+  `LapsPasswordNotVisible`), and a `StatusMessages` distinctness case for the new code.
+
+---
+
+## [3.0.1] — 2026-08-26
+
+### Fixed
+
+- **Remote Desktop prompt showed the host's current account instead of the LAPS account on
+  Credential Guard clients** — with no `UsernameHint` staged, the Windows Security prompt
+  defaults the user name to the currently logged-on account, forcing a manual correction on
+  first-time connections. The connector now stages the `UsernameHint` there as well — still
+  **no credential**: a stored credential is what checks "Remember me" and what Credential
+  Guard refuses to delegate, while the hint only pre-fills the user name. The prompt now
+  shows the target's local admin account pre-filled with the checkbox unchecked, and nothing
+  secret is stored.
+
 ---
 
 ## [3.0.0] — 2026-08-26

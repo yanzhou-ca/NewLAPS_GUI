@@ -24,9 +24,14 @@ public sealed class FileTimeConverterTests
     }
 
     [Fact]
-    public void FromFileTime_Zero_ReturnsNull()
+    public void FromFileTime_Zero_ReturnsPastInstant()
     {
-        Assert.Null(FileTimeConverter.FromFileTime(0));
+        // 0 is the LAPS "expired" sentinel (the value written to force rotation) — it must
+        // surface as a past instant ("Expired"), not as null ("Never").
+        DateTimeOffset? actual = FileTimeConverter.FromFileTime(0);
+
+        Assert.NotNull(actual);
+        Assert.True(actual!.Value < DateTimeOffset.Now);
     }
 
     [Fact]

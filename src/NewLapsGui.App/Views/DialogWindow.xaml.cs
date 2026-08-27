@@ -1,5 +1,7 @@
+using System;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Interop;
 
 namespace NewLapsGui.App.Views;
 
@@ -42,6 +44,14 @@ public partial class DialogWindow : Window
 
         _initialFocus = defaultToClose ? CloseButton : PrimaryButton;
         Loaded += (_, _) => _initialFocus.Focus();
+    }
+
+    /// <summary>Match the dialog's title bar to the app theme once its handle exists.</summary>
+    protected override void OnSourceInitialized(EventArgs e)
+    {
+        base.OnSourceInitialized(e);
+        IntPtr hwnd = new WindowInteropHelper(this).Handle;
+        WindowBackdrop.ApplyTitleBarTheme(hwnd, SystemTheme.IsDarkTheme(SystemTheme.ReadAppsUseLightTheme()));
     }
 
     private void OnPrimaryClick(object sender, RoutedEventArgs e)
