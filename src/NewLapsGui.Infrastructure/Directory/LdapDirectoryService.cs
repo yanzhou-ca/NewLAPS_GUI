@@ -22,6 +22,13 @@ public sealed class LdapDirectoryService : IDirectoryService
     private const string WindowsExpirationAttribute = "msLAPS-PasswordExpirationTime";
     private const string DefaultNamingContextAttribute = "defaultNamingContext";
 
+    // General (non-LAPS) computer attributes that enrich the result card. All are standard,
+    // non-confidential, and readable by default.
+    private const string OperatingSystemAttribute = "operatingSystem";
+    private const string OperatingSystemVersionAttribute = "operatingSystemVersion";
+    private const string LastLogonTimestampAttribute = "lastLogonTimestamp";
+    private const string UserAccountControlAttribute = "userAccountControl";
+
     public Result<DomainInfo> DetectCurrentDomain()
     {
         // Distinguish "no domain" from "DC unreachable" up front (proposal §6.1 / design §5.4).
@@ -52,6 +59,70 @@ public sealed class LdapDirectoryService : IDirectoryService
         string shortHostName, CancellationToken ct = default)
         => Task.Run(() => FindComputer(shortHostName), ct);
 
+    public Task<Result<IReadOnlyList<string>>> FindSimilarComputerNamesAsync(
+        string namePrefix, int maxResults, CancellationToken ct = default)
+        => Task.Run(() => FindSimilarComputerNames(namePrefix, maxResults), ct);
+
+    private static Result<IReadOnlyList<string>> FindSimilarComputerNames(
+        string namePrefix, int maxResults)
+    {
+        try
+        {
+            using LdapConnection connection = CreateConnection();
+            string? baseDn = ReadRootDseValue(connection, DefaultNamingContextAttribute);
+            if (string.IsNullOrEmpty(baseDn))
+            {
+                return Result<IReadOnlyList<string>>.Failure(LapsErrorCode.NotDomainJoined);
+            }
+
+            // Prefix-only (no *x* substring): sAMAccountName is indexed, so a leading-substring
+            // match is fast even on large domains, whereas a substring would be an unindexed full
+            // scan and would turn this into a directory browser. objectCategory=computer keeps
+            // it to computer accounts; the user's input is RFC 4515-escaped so a typed '*' or
+            // '(' cannot alter the filter — the '*' wildcard is added by the code.
+            string filter =
+                $"(&(objectCategory=computer)(sAMAccountName={LdapFilterEscaper.Escape(namePrefix)}*))";
+
+            var request = new SearchRequest(
+                baseDn, filter, SearchScope.Subtree, "sAMAccountName");
+            // Server-side cap (one extra so the caller can detect truncation); the loop below
+            // also caps client-side in case the server ignores SizeLimit.
+            request.SizeLimit = maxResults;
+
+            var response = (SearchResponse)connection.SendRequest(request);
+
+            var names = new List<string>(Math.Min(response.Entries.Count, maxResults));
+            for (int i = 0; i < response.Entries.Count && names.Count < maxResults; i++)
+            {
+                SearchResultEntry entry = response.Entries[i];
+                string? sam = GetString(entry, "sAMAccountName");
+                if (sam is null)
+                {
+                    continue;
+                }
+
+                // Computer sAMAccountNames end in '$'; strip it to get the short name the user types.
+                if (sam.EndsWith("$", StringComparison.Ordinal))
+                {
+                    sam = sam.Substring(0, sam.Length - 1);
+                }
+
+                names.Add(sam);
+            }
+
+            return Result<IReadOnlyList<string>>.Success(names);
+        }
+        catch (DirectoryOperationException ex)
+        {
+            return Result<IReadOnlyList<string>>.Failure(MapOperation(ex, LdapOperation.Read), ex.Message);
+        }
+        catch (LdapException ex)
+        {
+            return Result<IReadOnlyList<string>>.Failure(
+                LdapErrorMapper.MapConnectionError(ex.ErrorCode), ex.Message);
+        }
+    }
+
     private static Result<ComputerLapsAttributes> FindComputer(string shortHostName)
     {
         try
@@ -71,7 +142,9 @@ public sealed class LdapDirectoryService : IDirectoryService
                 baseDn, filter, SearchScope.Subtree,
                 LegacyPasswordAttribute, LegacyExpirationAttribute,
                 WindowsPasswordAttribute, WindowsEncryptedPasswordAttribute,
-                WindowsExpirationAttribute, "distinguishedName");
+                WindowsExpirationAttribute, "distinguishedName",
+                OperatingSystemAttribute, OperatingSystemVersionAttribute,
+                LastLogonTimestampAttribute, UserAccountControlAttribute);
 
             var response = (SearchResponse)connection.SendRequest(request);
             if (response.Entries.Count == 0)
@@ -90,7 +163,11 @@ public sealed class LdapDirectoryService : IDirectoryService
                 LegacyExpirationFileTime: GetLong(entry, LegacyExpirationAttribute),
                 WindowsCleartextJson: GetString(entry, WindowsPasswordAttribute),
                 HasWindowsEncryptedPassword: HasValue(entry, WindowsEncryptedPasswordAttribute),
-                WindowsExpirationFileTime: GetLong(entry, WindowsExpirationAttribute));
+                WindowsExpirationFileTime: GetLong(entry, WindowsExpirationAttribute),
+                OperatingSystem: GetString(entry, OperatingSystemAttribute),
+                OperatingSystemVersion: GetString(entry, OperatingSystemVersionAttribute),
+                LastLogonFileTime: GetLong(entry, LastLogonTimestampAttribute),
+                UserAccountControl: GetLong(entry, UserAccountControlAttribute));
 
             return Result<ComputerLapsAttributes>.Success(attributes);
         }

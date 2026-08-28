@@ -24,8 +24,9 @@ public sealed class MainViewModelTests
     private static LapsPasswordInfo Info(
         string pw = "P@ss", string account = "Administrator",
         LapsSource source = LapsSource.WindowsLapsEncrypted, DateTimeOffset? expires = null,
-        string dn = "CN=PC001,OU=Workstations,DC=corp,DC=local", string name = "PC001")
-        => new(name, dn, account, pw, expires, source);
+        string dn = "CN=PC001,OU=Workstations,DC=corp,DC=local", string name = "PC001",
+        ComputerContext? context = null)
+        => new(name, dn, account, pw, expires, source, context);
 
     private void GivenQueryReturns(LapsPasswordInfo info)
         => _laps.GetPasswordAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
@@ -146,11 +147,57 @@ public sealed class MainViewModelTests
     {
         _laps.GetPasswordAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
              .Returns(Task.FromResult(Result<LapsPasswordInfo>.Failure(LapsErrorCode.ComputerNotFound)));
+        // No suggestions -> the plain "no computer found" message is shown.
+        _laps.SuggestComputerNamesAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+             .Returns(Task.FromResult(Result<IReadOnlyList<string>>.Success(new List<string>())));
 
         await QueryAsync("NOPE");
 
         Assert.False(_vm.IsResultVisible);
         Assert.Equal(StatusMessages.Get(LapsErrorCode.ComputerNotFound), _vm.StatusMessage);
+    }
+
+    [Fact]
+    public async Task Query_NotFound_WithSuggestions_AppendsDidYouMean()
+    {
+        _laps.GetPasswordAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+             .Returns(Task.FromResult(Result<LapsPasswordInfo>.Failure(LapsErrorCode.ComputerNotFound)));
+        _laps.SuggestComputerNamesAsync("PC001", Arg.Any<CancellationToken>())
+             .Returns(Task.FromResult(Result<IReadOnlyList<string>>.Success(
+                 new List<string> { "PC0011", "PC0012" })));
+
+        await QueryAsync("PC001");
+
+        Assert.False(_vm.IsResultVisible);
+        Assert.Equal(
+            StatusMessages.Get(LapsErrorCode.ComputerNotFound) + " Did you mean: PC0011 or PC0012?",
+            _vm.StatusMessage);
+    }
+
+    [Fact]
+    public async Task Query_NotFound_WhenSuggestFails_FallsBackToPlainMessage()
+    {
+        _laps.GetPasswordAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+             .Returns(Task.FromResult(Result<LapsPasswordInfo>.Failure(LapsErrorCode.ComputerNotFound)));
+        // A suggest-lookup failure must never mask the original ComputerNotFound error.
+        _laps.SuggestComputerNamesAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+             .Returns(Task.FromResult(Result<IReadOnlyList<string>>.Failure(LapsErrorCode.DomainControllerUnreachable)));
+
+        await QueryAsync("PC001");
+
+        Assert.Equal(StatusMessages.Get(LapsErrorCode.ComputerNotFound), _vm.StatusMessage);
+    }
+
+    [Fact]
+    public async Task Query_NonNotFoundError_DoesNotCallSuggest()
+    {
+        _laps.GetPasswordAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+             .Returns(Task.FromResult(Result<LapsPasswordInfo>.Failure(LapsErrorCode.ReadAccessDenied)));
+
+        await QueryAsync("PC001");
+
+        Assert.Equal(StatusMessages.Get(LapsErrorCode.ReadAccessDenied), _vm.StatusMessage);
+        await _laps.DidNotReceive().SuggestComputerNamesAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -209,26 +256,120 @@ public sealed class MainViewModelTests
     }
 
     [Fact]
-    public async Task Query_PastExpiration_ShowsExpired()
+    public async Task Query_PastExpiration_ShowsExpiredState()
     {
-        GivenQueryReturns(Info(expires: DateTimeOffset.UtcNow.AddDays(-1)));
+        GivenQueryReturns(Info(expires: DateTimeOffset.UtcNow.AddDays(-5)));
 
         await QueryAsync();
 
-        Assert.Equal("Expired", _vm.ExpiresDisplay);
+        Assert.Equal(ExpirationState.Expired, _vm.ExpirationState);
+        Assert.Contains("Expired", _vm.ExpiresDisplay);
     }
 
     [Fact]
-    public async Task Query_FutureExpiration_ShowsLocalTime()
+    public async Task Query_FutureExpiration_ShowsSoonStateAndDatePrefix()
     {
         DateTimeOffset future = DateTimeOffset.UtcNow.AddDays(2);
         GivenQueryReturns(Info(expires: future));
 
         await QueryAsync();
 
-        Assert.Equal(
+        // 2 days is within the "soon" threshold and well clear of the boundaries, so the state is
+        // stable. The relative phrase itself is not asserted: (int)TotalDays truncates, and the
+        // milliseconds between constructing `future` and the formatter's `now` can shift the count
+        // by one. The precise timestamp prefix is deterministic (same input, same .ToLocalTime()).
+        Assert.Equal(ExpirationState.Soon, _vm.ExpirationState);
+        Assert.Contains(
             future.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture),
             _vm.ExpiresDisplay);
+    }
+
+    [Fact]
+    public async Task Query_FarFutureExpiration_ShowsOkState()
+    {
+        GivenQueryReturns(Info(expires: DateTimeOffset.UtcNow.AddDays(30)));
+
+        await QueryAsync();
+
+        Assert.Equal(ExpirationState.Ok, _vm.ExpirationState);
+    }
+
+    [Fact]
+    public async Task Query_NullExpiration_ShowsNeverState()
+    {
+        GivenQueryReturns(Info(expires: null));
+
+        await QueryAsync();
+
+        Assert.Equal(ExpirationState.Never, _vm.ExpirationState);
+        Assert.Equal("Never", _vm.ExpiresDisplay);
+    }
+
+    // ---- Computer context (OS / last logon / account state) ----
+
+    [Fact]
+    public async Task Query_WithOsContext_ShowsCombinedOsDisplay()
+    {
+        GivenQueryReturns(Info(context: new ComputerContext("Windows 11 Pro", "10.0 (22631)", null, false)));
+
+        await QueryAsync();
+
+        Assert.Equal("Windows 11 Pro · 10.0 (22631)", _vm.OsDisplay);
+    }
+
+    [Fact]
+    public async Task Query_WithNoOsContext_ShowsDash()
+    {
+        GivenQueryReturns(Info(context: new ComputerContext(null, null, null, false)));
+
+        await QueryAsync();
+
+        Assert.Equal("—", _vm.OsDisplay);
+    }
+
+    [Fact]
+    public async Task Query_NullLastLogon_ShowsNever()
+    {
+        GivenQueryReturns(Info(context: new ComputerContext(null, null, null, false)));
+
+        await QueryAsync();
+
+        Assert.Equal("Never", _vm.LastLogonDisplay);
+    }
+
+    [Fact]
+    public async Task Query_OldLastLogon_ShowsApproxAgo()
+    {
+        // The exact day count is not asserted: (int)TotalDays truncates and the milliseconds
+        // between building the value and the formatter's `now` can shift it by one. "days ago"
+        // is stable for a 30-day-old logon.
+        GivenQueryReturns(Info(context: new ComputerContext(null, null, DateTimeOffset.UtcNow.AddDays(-30), false)));
+
+        await QueryAsync();
+
+        Assert.Contains("days ago", _vm.LastLogonDisplay);
+    }
+
+    [Fact]
+    public async Task Query_DisabledAccount_FlagsDisabledState()
+    {
+        GivenQueryReturns(Info(context: new ComputerContext(null, null, null, true)));
+
+        await QueryAsync();
+
+        Assert.True(_vm.IsAccountDisabled);
+        Assert.Equal("Disabled", _vm.AccountStateDisplay);
+    }
+
+    [Fact]
+    public async Task Query_ActiveAccount_IsNotFlaggedDisabled()
+    {
+        GivenQueryReturns(Info(context: new ComputerContext(null, null, null, false)));
+
+        await QueryAsync();
+
+        Assert.False(_vm.IsAccountDisabled);
+        Assert.Equal("Active", _vm.AccountStateDisplay);
     }
 
     [Fact]
@@ -359,9 +500,33 @@ public sealed class MainViewModelTests
         await _laps.Received(1).RotatePasswordAsync(info, Arg.Any<CancellationToken>());
         // The rotate confirmation must be flagged destructive so the dialog defaults to Cancel.
         await _dialogs.Received(1).ConfirmAsync(Arg.Any<string>(), Arg.Any<string>(), destructive: true);
-        Assert.Equal("Password expired. The computer will set a new one on its next refresh.", _vm.StatusMessage);
+        Assert.Equal(
+            "Password expired. The computer will set a new one on its next Group Policy refresh — "
+                + "typically within about two hours. Query again to check for the new password; running "
+                + "gpupdate on the client forces an earlier rotation.",
+            _vm.StatusMessage);
         Assert.Equal(StatusSeverity.Success, _vm.StatusSeverity);
+        // The expiration attribute was just set to expired; the card must not keep showing the
+        // stale future time (a new query shows the real state once the client has rotated).
+        Assert.Equal("Expired", _vm.ExpiresDisplay);
+        Assert.Equal(ExpirationState.Expired, _vm.ExpirationState);
         Assert.False(_vm.IsBusy);
+    }
+
+    [Fact]
+    public async Task Rotate_WhenConfirmed_Fails_KeepsExpiresDisplay()
+    {
+        DateTimeOffset future = DateTimeOffset.UtcNow.AddDays(2);
+        GivenQueryReturns(Info(expires: future));
+        await QueryAsync();
+        string before = _vm.ExpiresDisplay;
+        _dialogs.ConfirmAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<bool>()).Returns(Task.FromResult(true));
+        _laps.RotatePasswordAsync(Arg.Any<LapsPasswordInfo>(), Arg.Any<CancellationToken>())
+             .Returns(Task.FromResult(Result.Failure(LapsErrorCode.RotateAccessDenied)));
+
+        await _vm.RotateCommand.ExecuteAsync(null);
+
+        Assert.Equal(before, _vm.ExpiresDisplay);
     }
 
     [Fact]
@@ -454,6 +619,26 @@ public sealed class MainViewModelTests
 
         Assert.Equal(StatusMessages.Get(LapsErrorCode.RdpCredentialStoreFailed), _vm.StatusMessage);
         Assert.Equal(StatusSeverity.Error, _vm.StatusSeverity);
+    }
+
+    [Fact]
+    public async Task Connect_HostUnreachable_MapsStatusAndKeepsPasswordVisible()
+    {
+        GivenQueryReturns(Info(pw: "secret"));
+        await QueryAsync();
+        GivenConnectReturns(Result.Failure(LapsErrorCode.RdpHostUnreachable));
+
+        await _vm.ConnectCommand.ExecuteAsync(null);
+
+        Assert.Equal(StatusMessages.Get(LapsErrorCode.RdpHostUnreachable), _vm.StatusMessage);
+        Assert.Equal(StatusSeverity.Error, _vm.StatusSeverity);
+        Assert.False(_vm.IsBusy);
+
+        // A failed connect must not hide or mask the already-displayed password, so the user can
+        // still copy it and connect manually (e.g. via an RD Gateway).
+        Assert.True(_vm.IsResultVisible);
+        Assert.True(_vm.IsPasswordRevealed);
+        Assert.Equal("secret", _vm.PasswordDisplay);
     }
 
     [Fact]

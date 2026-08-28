@@ -5,8 +5,11 @@ using NewLapsGui.Core;
 namespace NewLapsGui.Infrastructure.RemoteDesktop;
 
 /// <summary>
-/// Starts a Remote Desktop session with the queried LAPS credential using only in-box
-/// Windows components. On clients where saved credentials are usable, it stages both halves
+    /// Starts a Remote Desktop session with the queried LAPS credential using only in-box
+    /// Windows components. Before staging anything it probes the host's Remote Desktop port
+    /// (3389) and fails fast with <see cref="LapsErrorCode.RdpHostUnreachable"/> when it is
+    /// unreachable, so no credential is staged and no client is launched for a host that cannot
+    /// be reached. On clients where saved credentials are usable, it stages both halves
 /// of the state mstsc's own "Remember me" would write — the <c>TERMSRV/&lt;host&gt;</c>
 /// credential as a <em>Domain Password</em> type entry (the only kind the client's
 /// NLA/CredSSP path consumes, written via the credential API so the password travels as an
@@ -14,10 +17,11 @@ namespace NewLapsGui.Infrastructure.RemoteDesktop;
 /// value — which makes the sign-in silent: no prompt, no "Remember me" checkbox at all.
 ///
 /// On clients running Windows Defender Credential Guard the OS blocks saved credentials by
-/// design, and the mere presence of staged state would make the unavoidable fallback prompt
-/// default "Remember me" to checked. There the connector stages <em>nothing</em>: the prompt
-/// appears fresh with the checkbox unchecked, and the caller (ViewModel) hands the user the
-/// user name and a paste-able password instead.
+/// design, and a stored TERMSRV credential is what makes the unavoidable fallback prompt
+/// default "Remember me" to checked. There the connector stages no credential — only the
+/// per-server UsernameHint, which pre-fills the LAPS account name in the prompt (without any
+/// hint the prompt defaults the user name to the host's current account) while the checkbox
+/// stays unchecked; the caller (ViewModel) copies the password for a paste.
 ///
 /// Either way, both halves of any state are removed once the session process ends —
 /// including anything a manually checked "Remember me" wrote during the session — so a
@@ -34,6 +38,23 @@ public sealed class WindowsRdpConnector : IRdpConnectService
     private static readonly Dictionary<string, TrackedSession> Sessions = new(StringComparer.OrdinalIgnoreCase);
     private static bool _exitHookRegistered;
 
+    /// <summary>
+    /// How long the pre-connect probe waits for a TCP connection to the Remote Desktop port before
+    /// concluding the host is unreachable. A LAN RDP connect completes in milliseconds; this only
+    /// bounds the wait for a dead or port-filtered host.
+    /// </summary>
+    internal static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(2);
+
+    private readonly IRdpPortProbe _probe;
+
+    public WindowsRdpConnector()
+        : this(new TcpRdpPortProbe())
+    {
+    }
+
+    internal WindowsRdpConnector(IRdpPortProbe probe)
+        => _probe = probe;
+
     public async Task<Result> ConnectAsync(
         string computerName, string accountName, string password, CancellationToken ct = default)
     {
@@ -47,6 +68,19 @@ public sealed class WindowsRdpConnector : IRdpConnectService
         if (password.Length == 0)
         {
             return Result.Failure(LapsErrorCode.RdpCredentialStoreFailed, "No password to stage.");
+        }
+
+        // Preflight: never stage the LAPS credential (or launch the client) for a host that
+        // cannot be reached on the Remote Desktop port. This fails fast with a clear status
+        // instead of opening mstsc into a connection timeout — and keeps the secret out of the
+        // Credential Manager for a host we cannot talk to. The password stays displayed so the
+        // user can copy it and connect manually (e.g. via an RD Gateway).
+        bool reachable = await _probe.IsReachableAsync(computerName, ProbeTimeout, ct).ConfigureAwait(false);
+        if (!reachable)
+        {
+            return Result.Failure(
+                LapsErrorCode.RdpHostUnreachable,
+                $"Could not reach {computerName} on the Remote Desktop port (3389).");
         }
 
         return await Task.Run(() => ConnectCore(computerName, accountName, password), ct)
@@ -63,7 +97,7 @@ public sealed class WindowsRdpConnector : IRdpConnectService
         NativeCredentialManager.StoredCredential? originalCredential;
         string? originalUsernameHint;
         int generation;
-        bool staged;
+        bool staged = false;
         lock (SessionGate)
         {
             RegisterExitHook();
@@ -83,12 +117,26 @@ public sealed class WindowsRdpConnector : IRdpConnectService
             }
         }
 
-        // On Credential Guard clients the OS blocks saved credentials by design, and the
-        // mere presence of staged state makes the fallback prompt default "Remember me" to
-        // checked. So there we stage nothing: the prompt appears fresh (unchecked), and the
-        // ViewModel hands the user the user name + a paste-able password instead.
-        staged = !CredentialGuardState.IsRunning();
-        if (staged)
+        // On Credential Guard clients the OS blocks saved credentials by design, and a
+        // stored TERMSRV credential is what makes the unavoidable fallback prompt default
+        // "Remember me" to checked. So there we stage no credential — only the UsernameHint,
+        // which pre-fills the LAPS account name in the prompt (with no hint at all, CredUI
+        // defaults the user name to the host's current account) without storing anything
+        // secret. The ViewModel copies the password for a Ctrl+V paste.
+        if (CredentialGuardState.IsRunning())
+        {
+            try
+            {
+                TerminalServerClientState.SetUsernameHint(computerName, userName);
+                staged = true;
+            }
+            catch (Exception)
+            {
+                // Best effort: without the hint the prompt simply defaults the user name to
+                // the current account; the status line still shows the name to type.
+            }
+        }
+        else
         {
             try
             {
@@ -97,6 +145,7 @@ public sealed class WindowsRdpConnector : IRdpConnectService
                     NativeCredentialManager.PersistEnterprise,
                     NativeCredentialManager.CredTypeDomainPassword);
                 TerminalServerClientState.SetUsernameHint(computerName, userName);
+                staged = true;
             }
             catch (Exception ex) when (ex is Win32Exception or System.Security.SecurityException or System.IO.IOException)
             {

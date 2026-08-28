@@ -20,8 +20,9 @@ public sealed class LapsServiceTests
     private static ComputerLapsAttributes Attrs(
         string? legacyPwd = null, long? legacyExp = null,
         string? winJson = null, bool hasEncrypted = false, long? winExp = null,
-        string name = "PC001", string dn = "CN=PC001,OU=Workstations,DC=corp,DC=local")
-        => new(name, dn, legacyPwd, legacyExp, winJson, hasEncrypted, winExp);
+        string name = "PC001", string dn = "CN=PC001,OU=Workstations,DC=corp,DC=local",
+        string? os = null, string? osv = null, long? lastLogon = null, long? uac = null)
+        => new(name, dn, legacyPwd, legacyExp, winJson, hasEncrypted, winExp, os, osv, lastLogon, uac);
 
     private void GivenComputer(ComputerLapsAttributes attrs)
         => _directory.FindComputerAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
@@ -153,6 +154,56 @@ public sealed class LapsServiceTests
         Assert.Equal("win-pw", result.Value.Password);
     }
 
+    // ---- Computer context ----
+
+    [Fact]
+    public async Task GetPasswordAsync_PopulatesComputerContext()
+    {
+        GivenComputer(Attrs(
+            winJson: """{"n":"acct","p":"win-pw"}""",
+            os: "Windows 11 Pro",
+            osv: "10.0 (22631)",
+            lastLogon: SampleFileTime,
+            uac: 0x1020)); // workstation trust account, not disabled
+
+        var result = await _service.GetPasswordAsync("PC001");
+
+        Assert.True(result.IsSuccess);
+        ComputerContext context = result.Value!.Context!;
+        Assert.Equal("Windows 11 Pro", context.OperatingSystem);
+        Assert.Equal("10.0 (22631)", context.OperatingSystemVersion);
+        Assert.Equal(SampleExpiry.UtcDateTime, context.LastLogonTime!.Value.UtcDateTime);
+        Assert.False(context.IsAccountDisabled);
+    }
+
+    [Fact]
+    public async Task GetPasswordAsync_DisabledAccountFlag_IsDetected()
+    {
+        GivenComputer(Attrs(
+            winJson: """{"n":"acct","p":"win-pw"}""",
+            uac: 0x1022)); // adds UF_ACCOUNTDISABLE (0x2)
+
+        var result = await _service.GetPasswordAsync("PC001");
+
+        Assert.True(result.IsSuccess);
+        Assert.True(result.Value!.Context!.IsAccountDisabled);
+    }
+
+    [Fact]
+    public async Task GetPasswordAsync_NoContextAttributes_YieldsEmptyContext()
+    {
+        GivenComputer(Attrs(winJson: """{"n":"acct","p":"win-pw"}"""));
+
+        var result = await _service.GetPasswordAsync("PC001");
+
+        Assert.True(result.IsSuccess);
+        ComputerContext context = result.Value!.Context!;
+        Assert.Null(context.OperatingSystem);
+        Assert.Null(context.OperatingSystemVersion);
+        Assert.Null(context.LastLogonTime);
+        Assert.False(context.IsAccountDisabled);
+    }
+
     // ---- Legacy source ----
 
     [Fact]
@@ -170,14 +221,17 @@ public sealed class LapsServiceTests
     }
 
     [Fact]
-    public async Task GetPasswordAsync_LegacyZeroExpiration_YieldsNullExpiration()
+    public async Task GetPasswordAsync_LegacyZeroExpiration_YieldsExpiredTime()
     {
+        // 0 is the legacy "expired/reset" sentinel (the value written to force rotation): it
+        // must resolve to a past instant so the UI shows "Expired", not "Never".
         GivenComputer(Attrs(legacyPwd: "legacy-pw", legacyExp: 0));
 
         var result = await _service.GetPasswordAsync("PC001");
 
         Assert.True(result.IsSuccess);
-        Assert.Null(result.Value!.ExpirationTime);
+        Assert.NotNull(result.Value!.ExpirationTime);
+        Assert.True(result.Value!.ExpirationTime!.Value < DateTimeOffset.Now);
     }
 
     [Fact]
@@ -189,6 +243,30 @@ public sealed class LapsServiceTests
 
         Assert.False(result.IsSuccess);
         Assert.Equal(LapsErrorCode.NoLapsPassword, result.ErrorCode);
+    }
+
+    [Fact]
+    public async Task GetPasswordAsync_OnlyLegacyExpiration_ReturnsLapsPasswordNotVisible()
+    {
+        // Expiration present but the confidential ms-Mcs-AdmPwd was omitted (no read right) or
+        // removed — distinguish from "never enrolled" (which has no data at all).
+        GivenComputer(Attrs(legacyExp: SampleFileTime));
+
+        var result = await _service.GetPasswordAsync("PC001");
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal(LapsErrorCode.LapsPasswordNotVisible, result.ErrorCode);
+    }
+
+    [Fact]
+    public async Task GetPasswordAsync_OnlyWindowsExpiration_ReturnsLapsPasswordNotVisible()
+    {
+        GivenComputer(Attrs(winExp: SampleFileTime));
+
+        var result = await _service.GetPasswordAsync("PC001");
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal(LapsErrorCode.LapsPasswordNotVisible, result.ErrorCode);
     }
 
     // ---- Rotation ----
@@ -220,5 +298,36 @@ public sealed class LapsServiceTests
 
         Assert.False(result.IsSuccess);
         Assert.Equal(LapsErrorCode.RotateAccessDenied, result.ErrorCode);
+    }
+
+    // ---- Suggestions (did-you-mean) ----
+
+    [Fact]
+    public async Task SuggestComputerNamesAsync_DelegatesToDirectoryWithPrefix()
+    {
+        _directory.FindSimilarComputerNamesAsync("PC001", Arg.Any<int>(), Arg.Any<CancellationToken>())
+                  .Returns(Task.FromResult(Result<IReadOnlyList<string>>.Success(
+                      new List<string> { "PC0011", "PC0012" })));
+
+        Result<IReadOnlyList<string>> result = await _service.SuggestComputerNamesAsync("PC001");
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(2, result.Value!.Count);
+        Assert.Equal("PC0011", result.Value[0]);
+        Assert.Equal("PC0012", result.Value[1]);
+        // Fetches one extra beyond the display cap so the caller can detect truncation.
+        await _directory.Received(1).FindSimilarComputerNamesAsync(
+            "PC001", LapsService.MaxSuggestionFetch, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task SuggestComputerNamesAsync_BelowMinPrefixLength_ReturnsEmptyWithoutDirectory()
+    {
+        Result<IReadOnlyList<string>> result = await _service.SuggestComputerNamesAsync("PC");
+
+        Assert.True(result.IsSuccess);
+        Assert.Empty(result.Value!);
+        await _directory.DidNotReceive().FindSimilarComputerNamesAsync(
+            Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>());
     }
 }

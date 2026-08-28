@@ -25,6 +25,8 @@
   <ItemGroup>
     <!-- The pure error-mapping helpers are internal but unit-tested directly. -->
     <InternalsVisibleTo Include="NewLapsGui.Tests" />
+    <!-- Lets NSubstitute/Castle DynamicProxy proxy the internal IRdpPortProbe in the connector tests. -->
+    <InternalsVisibleTo Include="DynamicProxyGenAssembly2" />
   </ItemGroup>
 
 </Project>

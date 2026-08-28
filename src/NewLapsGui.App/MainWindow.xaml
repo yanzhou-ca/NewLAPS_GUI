@@ -87,10 +87,13 @@
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
 
                 <TextBlock Grid.Row="0" Grid.Column="0" Text="Password" Style="{StaticResource FieldLabelStyle}"
-                           Margin="0,0,12,8" />
+                           Margin="0,0,12,12" />
                 <!-- Monospace + slashed zero so ambiguous glyphs (I/l/1, O/0) are easy to read.
                      Cascadia Mono if present, else in-box Consolas (both disambiguating). -->
                 <!-- AutomationProperties.Name keeps screen readers from spelling out the eight mask
@@ -100,8 +103,8 @@
                            FontFamily="Cascadia Mono, Consolas" FontSize="18"
                            Typography.SlashedZero="True"
                            Foreground="{StaticResource TextPrimaryBrush}" VerticalAlignment="Center"
-                           TextWrapping="Wrap" Margin="0,0,12,8" />
-                <StackPanel Grid.Row="0" Grid.Column="2" Orientation="Horizontal" Margin="0,0,0,8"
+                           TextWrapping="Wrap" Margin="0,0,12,12" />
+                <StackPanel Grid.Row="0" Grid.Column="2" Orientation="Horizontal" Margin="0,0,0,12"
                             VerticalAlignment="Center">
                     <Button Content="_Copy" MinWidth="72" Command="{Binding CopyCommand}"
                             Style="{StaticResource SecondaryButtonStyle}" />
@@ -110,24 +113,60 @@
                 </StackPanel>
 
                 <TextBlock Grid.Row="1" Grid.Column="0" Text="Account" Style="{StaticResource FieldLabelStyle}"
-                           Margin="0,0,12,8" />
+                           Margin="0,0,12,12" />
                 <TextBlock Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Text="{Binding AccountName}"
-                           Style="{StaticResource FieldValueStyle}" Margin="0,0,0,8" />
+                           Style="{StaticResource FieldValueStyle}" Margin="0,0,0,12" />
 
                 <TextBlock Grid.Row="2" Grid.Column="0" Text="Expires" Style="{StaticResource FieldLabelStyle}"
-                           Margin="0,0,12,8" />
+                           Margin="0,0,12,12" />
                 <TextBlock Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="2" Text="{Binding ExpiresDisplay}"
-                           Style="{StaticResource FieldValueStyle}" Margin="0,0,0,8" />
+                           Margin="0,0,0,12">
+                    <!-- Colour the value by attention state, mirroring the status line's
+                         StatusSeverity→colour pattern. The text always carries the meaning; the
+                         colour only reinforces it. -->
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock" BasedOn="{StaticResource FieldValueStyle}">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding ExpirationState}" Value="Soon">
+                                    <Setter Property="Foreground" Value="{StaticResource WarningBrush}" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding ExpirationState}" Value="Expired">
+                                    <Setter Property="Foreground" Value="{StaticResource DangerBrush}" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
 
                 <TextBlock Grid.Row="3" Grid.Column="0" Text="Source" Style="{StaticResource FieldLabelStyle}"
-                           Margin="0,0,12,8" />
+                           Margin="0,0,12,12" />
                 <TextBlock Grid.Row="3" Grid.Column="1" Grid.ColumnSpan="2" Text="{Binding SourceDisplay}"
-                           Style="{StaticResource FieldValueStyle}" Margin="0,0,0,8" />
+                           Style="{StaticResource FieldValueStyle}" Margin="0,0,0,12" />
 
                 <TextBlock Grid.Row="4" Grid.Column="0" Text="Computer" Style="{StaticResource FieldLabelStyle}"
-                           Margin="0,0,12,0" />
+                           Margin="0,0,12,12" />
                 <TextBlock Grid.Row="4" Grid.Column="1" Grid.ColumnSpan="2" Text="{Binding ComputerDnDisplay}"
-                           Style="{StaticResource FieldValueStyle}" />
+                           Style="{StaticResource FieldValueStyle}" Margin="0,0,0,12" />
+
+                <TextBlock Grid.Row="5" Grid.Column="0" Text="Operating system" Style="{StaticResource FieldLabelStyle}"
+                           Margin="0,0,12,12" />
+                <TextBlock Grid.Row="5" Grid.Column="1" Grid.ColumnSpan="2" Text="{Binding OsDisplay}"
+                           Style="{StaticResource FieldValueStyle}" Margin="0,0,0,12" />
+
+                <TextBlock Grid.Row="6" Grid.Column="0" Text="Last AD logon" Style="{StaticResource FieldLabelStyle}"
+                           Margin="0,0,12,12" />
+                <TextBlock Grid.Row="6" Grid.Column="1" Grid.ColumnSpan="2" Text="{Binding LastLogonDisplay}"
+                           Style="{StaticResource FieldValueStyle}" Margin="0,0,0,12" />
+
+                <!-- Computer account state surfaces only a problem: the row collapses for a healthy
+                     (active) account so the card carries no "Active" noise; when the account is
+                     disabled it appears in the danger colour. -->
+                <TextBlock Grid.Row="7" Grid.Column="0" Text="Computer account" Style="{StaticResource FieldLabelStyle}"
+                           Margin="0,0,12,0"
+                           Visibility="{Binding IsAccountDisabled, Converter={StaticResource BoolToVis}}" />
+                <TextBlock Grid.Row="7" Grid.Column="1" Grid.ColumnSpan="2" Text="{Binding AccountStateDisplay}"
+                           Style="{StaticResource FieldValueStyle}" Foreground="{StaticResource DangerBrush}"
+                           Visibility="{Binding IsAccountDisabled, Converter={StaticResource BoolToVis}}" />
             </Grid>
         </Border>
 

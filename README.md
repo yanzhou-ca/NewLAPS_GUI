@@ -19,9 +19,10 @@ and run, no installer.
 - 🌐 **Auto-detects the current domain** — you never type a domain name. If the machine isn't domain-joined, the query controls are disabled with a clear notice.
 - 🧭 Supports **Legacy LAPS** (`ms-Mcs-AdmPwd`) and **Windows LAPS** (`msLAPS-*`), in both **cleartext** and **encrypted** form, and automatically picks the right source (Windows LAPS takes precedence over Legacy).
 - 🔓 **Decrypts encrypted Windows LAPS** passwords using the in-box official Windows LAPS tooling and your own AD identity — no custom cryptography.
+- 💡 When no exact match is found, suggests **similar computer names** (prefix match, up to five) so a typo is easy to spot.
 
 **Result display**
-- Shows the **password** plus useful metadata: **Account**, **Expires** (in local time; "Expired" / "Never"), **Source** (e.g. *Windows LAPS (encrypted)*), and the located computer's **distinguished name** so you can confirm the right object was found.
+- Shows the **password** plus useful metadata: **Account**, **Expires** (local time + "in N days" / "Expired · N days ago"; amber when expiring soon, red when expired, "Never" if it never expires), **Source** (e.g. *Windows LAPS (encrypted)*), the located computer's **distinguished name** so you can confirm the right object was found, its **Operating system** and **Last AD logon** (approximate — the replicated attribute can lag ~14 days), and — only when there's a problem — a red **Computer account: Disabled** row.
 - 🔡 The password is rendered in a **large, disambiguating monospace font** (with a slashed zero) so look-alike characters — `I`/`l`/`1`, `O`/`0`/`o` — are easy to read.
 
 **Password handling**
@@ -30,14 +31,17 @@ and run, no installer.
 - 🙈 **Masks the previous password automatically** when you start a new query. No idle timer — it stays visible until the next query or until you hide it.
 
 **Remote Desktop**
-- 🖥 **Remote Desktop** — one click launches the in-box RDP client (`mstsc.exe`) against the queried computer, **signed in silently with the displayed LAPS account and password** (NLA-compatible; no credential prompt, no "Remember me"). The credential is staged in the Windows Credential Manager only for the lifetime of the session and removed when it ends — nothing is ever remembered, since LAPS passwords rotate. On PCs with **Windows Defender Credential Guard** the OS blocks saved credentials by design; the tool then stages nothing (so the prompt's "Remember me" stays unchecked), tells you the exact user name to type, and copies the password for a one-keystroke paste (Ctrl+V, clipboard auto-clears in 30 s). The target computer must have Remote Desktop enabled.
+- 🖥 **Remote Desktop** — one click launches the in-box RDP client (`mstsc.exe`) against the queried computer, **signed in silently with the displayed LAPS account and password** (NLA-compatible; no credential prompt, no "Remember me"). The credential is staged in the Windows Credential Manager only for the lifetime of the session and removed when it ends — nothing is ever remembered, since LAPS passwords rotate. On PCs with **Windows Defender Credential Guard** the OS blocks saved credentials by design; the tool then stages no credential (so the prompt's "Remember me" stays unchecked) but pre-fills the LAPS account name, and copies the password for a one-keystroke paste (Ctrl+V, clipboard auto-clears in 30 s). Before connecting, the tool checks the host is reachable on the Remote Desktop port (3389); if it isn't (host offline or Remote Desktop disabled), it says so instead of launching the client and stages no credential — the password stays shown so you can copy it and connect manually. The target computer must have Remote Desktop enabled.
 
 **Rotation**
 - 🔁 **Expire password now** marks the password expired in AD (Legacy or Windows LAPS). The client changes its password on its next policy refresh — the tool never contacts the target machine.
+- 🔃 After expiring, run the query again to see the new password with a future expiration once the client has rotated (the expiration attribute is the rotation signal; no history is read).
 - ✅ Always asks for **confirmation** first.
 
 **Design & distribution**
 - 🎨 Clean **Fluent**-styled single window with a status line for progress and clear, plain-English error messages.
+- 🌗 **Follows the system theme**: the UI is light or dark to match the Windows app theme — no setting to choose, nothing persisted.
+- 🪟 **Native window feel on Windows 11**: the title bar follows the app theme and the window uses the Mica backdrop material; on Windows 10 it degrades to the solid Fluent surface.
 - 📦 **No install**: a self-contained folder of just the exe + two small DLLs (~105 KB total), running on the in-box .NET Framework 4.8.
 
 ---
@@ -66,7 +70,7 @@ If you lack a permission, the tool shows a clear message — it never grants acc
 2. The title bar shows the detected domain. Type a computer's short host name and press **Query**.
 3. The current password and its metadata appear. Use **Copy** (auto-clears in 30 s) or **Hide/Show** as needed.
 4. To open a session on that computer, press **Remote Desktop** — the RDP client signs in with the displayed account and password; the staged credential is removed when the session ends.
-5. To force a change, click **Expire password now** and confirm. The computer applies a new password on its next refresh.
+5. To force a change, click **Expire password now** and confirm. The computer applies a new password on its next policy refresh — run the query again after a while to see the new password and its expiration.
 
 ---
 

@@ -1,0 +1,46 @@
+<ResourceDictionary
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!-- ============================================================================
+         Dark theme tokens — the same keys as Theme.Light.xaml, approximating the Fluent 2 dark
+         ramp. Applied at startup when the Windows app-theme is dark. Lighter text/accent values
+         are chosen for contrast on the dark surfaces; exact ratios should be eyeballed.
+         ============================================================================ -->
+
+    <!-- Brand / accent: a lighter blue reads on dark surfaces; black text reads on it. -->
+    <SolidColorBrush x:Key="AccentBrush" Color="#479EF5" />
+    <SolidColorBrush x:Key="AccentHoverBrush" Color="#62B0F7" />
+    <SolidColorBrush x:Key="AccentPressedBrush" Color="#2D8AE0" />
+    <SolidColorBrush x:Key="TextOnAccentBrush" Color="#000000" />
+
+    <!-- Neutral surfaces: the window sits on a dark base; the card is one layer lighter. -->
+    <SolidColorBrush x:Key="SurfaceBrush" Color="#202020" />
+    <SolidColorBrush x:Key="CardBackgroundBrush" Color="#2B2B2B" />
+    <SolidColorBrush x:Key="ControlFillBrush" Color="#333333" />
+    <SolidColorBrush x:Key="ControlHoverBrush" Color="#3C3C3C" />
+    <SolidColorBrush x:Key="ControlPressedBrush" Color="#2A2A2A" />
+    <SolidColorBrush x:Key="ControlDisabledBrush" Color="#2B2B2B" />
+
+    <!-- Strokes: stronger grays so borders read on dark fills. -->
+    <SolidColorBrush x:Key="ControlBorderBrush" Color="#5C5C5C" />
+    <SolidColorBrush x:Key="ControlBorderStrongBrush" Color="#808080" />
+
+    <!-- Text -->
+    <SolidColorBrush x:Key="TextPrimaryBrush" Color="#FFFFFF" />
+    <SolidColorBrush x:Key="TextSecondaryBrush" Color="#C5C5C5" />
+    <SolidColorBrush x:Key="TextDisabledBrush" Color="#6E6E6E" />
+    <!-- Placeholder on the dark control fill (#333333); a lighter gray for contrast. -->
+    <SolidColorBrush x:Key="TextPlaceholderBrush" Color="#9E9E9E" />
+
+    <!-- Semantic status (foreground use; lighter shades clear 4.5:1 on the #202020 status surface).
+         Danger doubles as the destructive (Expire) button colour. -->
+    <SolidColorBrush x:Key="DangerBrush" Color="#FF6B6B" />
+    <SolidColorBrush x:Key="DangerHoverFillBrush" Color="#3A2323" />
+    <SolidColorBrush x:Key="DangerPressedFillBrush" Color="#4A2828" />
+    <SolidColorBrush x:Key="SuccessBrush" Color="#6CCB5F" />
+
+    <!-- Caution / "expiring soon": an amber readable on the dark card. -->
+    <SolidColorBrush x:Key="WarningBrush" Color="#FCB643" />
+
+</ResourceDictionary>

@@ -21,6 +21,20 @@ public partial class App : Application
     {
         base.OnStartup(e);
 
+        // Theme: follow the Windows app-theme (light/dark) at startup. The chosen token
+        // dictionary is merged before Fluent.xaml so Fluent.xaml's StaticResource brush
+        // references resolve against the active palette. No settings, no persistence;
+        // restart to reflect an OS theme change.
+        string theme = SystemTheme.IsDarkTheme(SystemTheme.ReadAppsUseLightTheme()) ? "Dark" : "Light";
+        Resources.MergedDictionaries.Add(new ResourceDictionary
+        {
+            Source = new Uri($"pack://application:,,,/Themes/Theme.{theme}.xaml"),
+        });
+        Resources.MergedDictionaries.Add(new ResourceDictionary
+        {
+            Source = new Uri("pack://application:,,,/Themes/Fluent.xaml"),
+        });
+
         var window = new MainWindow();
         Dispatcher dispatcher = window.Dispatcher;
 

@@ -3,6 +3,8 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Automation.Peers;
 using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
 using NewLapsGui.App.ViewModels;
 
 namespace NewLapsGui.App;
@@ -20,6 +22,24 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+    }
+
+    /// <summary>
+    /// Once the window handle exists, apply the Win11-era treatments: a theme-matched title bar
+    /// and (Win11 only) the Mica backdrop, making the client area transparent so the material
+    /// shows. On older Windows the DWM attributes are ignored and the solid fill is kept.
+    /// </summary>
+    protected override void OnSourceInitialized(EventArgs e)
+    {
+        base.OnSourceInitialized(e);
+
+        IntPtr hwnd = new WindowInteropHelper(this).Handle;
+        bool dark = SystemTheme.IsDarkTheme(SystemTheme.ReadAppsUseLightTheme());
+        WindowBackdrop.ApplyTitleBarTheme(hwnd, dark);
+        if (WindowBackdrop.TryEnableMica(hwnd))
+        {
+            Background = Brushes.Transparent; // let Mica show through the client area
+        }
     }
 
     /// <summary>Wires the composed ViewModel to the view and runs its initial domain detection.</summary>

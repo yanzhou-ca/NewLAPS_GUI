@@ -111,11 +111,17 @@ MainViewModel.RotateCommand → IDialogService.ConfirmAsync (must be confirmed)
   → ILapsService.RotatePasswordAsync(currentInfo)
       → IDirectoryService.MarkPasswordExpiredAsync(dn, source)   [LDAP modify]
   ← Result
-Status: "Password expired. The computer will set a new one on its next refresh."
+Status: "Password expired. The computer will set a new one on its next Group Policy refresh —
+typically within about two hours. Query again to check for the new password; running gpupdate on
+the client forces an earlier rotation."
 ```
 
 Rotation **only marks the password expired in AD** — the client changes it on its next LAPS /
-Group Policy refresh. The tool never contacts the target computer.
+Group Policy refresh. The tool never contacts the target computer. On success the card's
+expiration display is immediately updated to **Expired** locally (instead of the stale future
+time); re-running the query for the same computer shows the new password with a future
+expiration once the client has rotated. The expiration attribute is the
+rotation signal — no password history is read or stored.
 
 ### RDP connect (sign in with the retrieved credential)
 
@@ -149,17 +155,19 @@ still staged (best effort).
 **Credential Guard degradation.** On client machines running Windows Defender Credential
 Guard, the OS refuses to delegate *saved* credentials to Remote Desktop by design — the
 client shows "Windows Defender Credential Guard does not allow using saved credentials" and
-falls back to an interactive prompt regardless of any staged state. Worse, the mere presence
-of staged state makes that prompt default its "Remember me" checkbox to checked. Since a
-rotated LAPS password must never be remembered, the connector detects Credential Guard
-(`CredentialGuardState`: the VBS scenario / `LsaCfgFlags` registry values) via
-`IRdpConnectService.CanUseSavedCredentials()` and, when blocked, stages **nothing**: the
-prompt appears fresh with the checkbox unchecked. The ViewModel then hands the user the
-exact user name to type (`<computer>\<account>`) and copies the password to the clipboard
-with the same 30-second compare-before-clear hygiene as Copy, so the sign-in is one Ctrl+V
-away. A silent sign-in on such machines is impossible at the OS layer. On both paths the
-session-end cleanup removes any `TERMSRV/<host>` credential / `UsernameHint` that appeared
-during the session — including anything a manually checked "Remember me" wrote.
+falls back to an interactive prompt regardless of any staged state. A stored TERMSRV
+credential would also make that prompt default its "Remember me" checkbox to checked, while
+the per-server `UsernameHint` alone only pre-fills the user name (without any hint the
+prompt defaults it to the host's current account). Since a rotated LAPS password must never
+be remembered, the connector detects Credential Guard (`CredentialGuardState`: the VBS
+scenario / `LsaCfgFlags` registry values) via
+`IRdpConnectService.CanUseSavedCredentials()` and, when blocked, stages **only the
+UsernameHint — no credential**: the prompt shows the LAPS account pre-filled with the
+checkbox unchecked. The ViewModel additionally copies the password to the clipboard with the
+same 30-second compare-before-clear hygiene as Copy, so the sign-in is one Ctrl+V away. A
+silent sign-in on such machines is impossible at the OS layer. On both paths the session-end
+cleanup removes any `TERMSRV/<host>` credential / `UsernameHint` that appeared during the
+session — including anything a manually checked "Remember me" wrote.
 
 ---
 
@@ -185,13 +193,31 @@ All directory access uses `System.DirectoryServices.Protocols.LdapConnection`.
   `ms-Mcs-AdmPwd`, `ms-Mcs-AdmPwdExpirationTime`, `msLAPS-Password`,
   `msLAPS-EncryptedPassword`, `msLAPS-PasswordExpirationTime`, `distinguishedName`.
 
+- **Suggesting on miss** — when the exact lookup above returns no entry (`ComputerNotFound`),
+  the service makes a best-effort second query for "did you mean" suggestions:
+
+  ```
+  (&(objectCategory=computer)(sAMAccountName=<escaped-prefix>*))
+  ```
+
+  Prefix-only (no `*x*` substring): `sAMAccountName` is indexed, so a leading-substring match
+  is fast even on large domains, whereas a substring would be an unindexed full scan and would
+  turn this into a directory browser. The user's input is RFC 4515-escaped, so a typed `*` or
+  `(` cannot alter the filter — the `*` wildcard is added by the code. The query requests only
+  `sAMAccountName`, is capped server-side (`SizeLimit` = one more than the display cap, so
+  truncation is detectable), strips the trailing `$` to return the short name the user types,
+  and short-circuits for inputs below three characters (noise). A suggestion failure never
+  masks the original `ComputerNotFound` error; the UI falls back to the plain message.
+
 - **Rotating** — an LDAP modify-replace on the expiration attribute chosen by source:
   Legacy → `ms-Mcs-AdmPwdExpirationTime = 0`; Windows LAPS → `msLAPS-PasswordExpirationTime`
   set to "now" (a current Windows FILETIME).
 
 Expiration values are Windows **FILETIME** integers (100-ns ticks since 1601-01-01 UTC);
-`FileTimeConverter` centralizes the conversion and the `0` / "never" sentinels, and the UI shows
-the result in **local time** ("Expired" when in the past, "Never" when none).
+`FileTimeConverter` centralizes the conversion and the sentinels — `0` is the LAPS "expired"
+value (it converts to a past instant and renders "Expired"), while `long.MaxValue` means
+"never expires" — and the UI shows the result in **local time** ("Expired" when in the past,
+"Never" when absent / never).
 
 ---
 
@@ -252,8 +278,18 @@ problems. Operations return a `Result` / `Result<T>` carrying:
 `LapsErrorCode` enumerates every expected failure:
 
 `NotDomainJoined`, `DomainControllerUnreachable`, `ComputerNotFound`, `NoLapsPassword`,
-`ReadAccessDenied`, `NotAuthorizedDecryptor`, `DecryptionFailed`, `RotateAccessDenied`,
-`LapsToolingUnavailable`, `RdpClientUnavailable`, `RdpCredentialStoreFailed`, `Unknown`.
+`LapsPasswordNotVisible`, `ReadAccessDenied`, `NotAuthorizedDecryptor`, `DecryptionFailed`,
+`RotateAccessDenied`, `LapsToolingUnavailable`, `RdpClientUnavailable`,
+`RdpCredentialStoreFailed`, `Unknown`.
+
+`NoLapsPassword` and `LapsPasswordNotVisible` both mean "no password to show", but the latter
+is chosen when a LAPS expiration attribute is present — proof that LAPS has managed the
+machine — while the confidential password attribute itself was omitted (insufficient read
+permission) or removed. The LAPS password attributes are confidential, so without read
+permission AD omits them silently rather than erroring; the non-confidential expiration
+attributes are the evidence that lets the service tell "never enrolled" from "managed but not
+readable to you". (`ReadAccessDenied` remains for the rarer case where the computer object
+itself is denied.)
 
 The App layer maps each code to an English status string (`StatusMessages`); Core and
 Infrastructure never build user-facing text. LDAP and PowerShell failures are translated to
