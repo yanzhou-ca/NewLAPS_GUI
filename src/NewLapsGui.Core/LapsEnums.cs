@@ -45,14 +45,23 @@ public enum LapsErrorCode
     RotateAccessDenied,
     LapsToolingUnavailable,
     RdpClientUnavailable,
-    RdpCredentialStoreFailed,
+    RdpUsernameHintFailed,
 
     /// <summary>
     /// The pre-connect probe could not reach the queried host on the Remote Desktop port (3389)
-    /// — the host is offline, Remote Desktop is not enabled on it, or the port is blocked. No
-    /// credential was staged and the RDP client was not launched; the displayed password remains
-    /// available to copy for a manual connection (e.g. via an RD Gateway).
+    /// — the host is offline, Remote Desktop is not enabled on it, or the port is blocked. The
+    /// RDP client was not launched; the displayed password remains available for a manual
+    /// connection (e.g. via an RD Gateway).
     /// </summary>
     RdpHostUnreachable,
+
+    /// <summary>The computer or local account name is unsafe for Remote Desktop.</summary>
+    RdpTargetInvalid = 100,
+
+    /// <summary>
+    /// The expiration modify was sent, but a timeout, connection loss, or cancellation prevented
+    /// confirming whether the directory applied it. The previous credential must be invalidated.
+    /// </summary>
+    RotationOutcomeUnknown = 101,
     Unknown
 }

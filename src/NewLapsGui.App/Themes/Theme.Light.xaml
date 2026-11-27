@@ -23,7 +23,7 @@
     <SolidColorBrush x:Key="ControlDisabledBrush" Color="#F1F1F1" />
 
     <!-- Strokes -->
-    <SolidColorBrush x:Key="ControlBorderBrush" Color="#E5E5E5" />
+    <SolidColorBrush x:Key="ControlBorderBrush" Color="#767676" />
     <SolidColorBrush x:Key="ControlBorderStrongBrush" Color="#C8C8C8" />
 
     <!-- Text -->

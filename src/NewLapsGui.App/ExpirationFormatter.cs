@@ -35,6 +35,8 @@ public static class ExpirationFormatter
     /// </summary>
     public static readonly TimeSpan SoonThreshold = TimeSpan.FromDays(3);
 
+    private const string QuerySnapshotSuffix = " (at query)";
+
     /// <summary>
     /// Anything older than this in the past is the Legacy "0" reset sentinel (which
     /// <c>FileTimeConverter</c> decodes to 1601-01-01), not a meaningful expiration date; it is
@@ -45,11 +47,17 @@ public static class ExpirationFormatter
         new DateTimeOffset(2000, 1, 1, 0, 0, 0, TimeSpan.Zero);
 
     /// <summary>
-    /// Returns the display string and attention state for an expiration. <c>null</c> means "never
-    /// expires". Never throws.
+    /// Returns the display string and attention state for an expiration. A known <c>null</c> means
+    /// "never expires"; an unknown expiration is shown as "Unknown" with a neutral state. Never throws.
     /// </summary>
-    public static (string Display, ExpirationState State) Format(DateTimeOffset? expiration, DateTimeOffset now)
+    public static (string Display, ExpirationState State) Format(
+        DateTimeOffset? expiration, DateTimeOffset now, bool isKnown = true)
     {
+        if (!isKnown)
+        {
+            return ("Unknown", ExpirationState.Never);
+        }
+
         if (expiration is null)
         {
             return ("Never", ExpirationState.Never);
@@ -63,12 +71,12 @@ public static class ExpirationFormatter
                 return ("Expired", ExpirationState.Expired);
             }
 
-            return ($"Expired · {DescribeAgo(now - exp)}", ExpirationState.Expired);
+            return ($"Expired · {DescribeAgo(now - exp)}{QuerySnapshotSuffix}", ExpirationState.Expired);
         }
 
         TimeSpan remaining = exp - now;
         ExpirationState state = remaining <= SoonThreshold ? ExpirationState.Soon : ExpirationState.Ok;
-        return ($"{exp.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)} · {DescribeIn(remaining)}", state);
+        return ($"{exp.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)} · {DescribeIn(remaining)}{QuerySnapshotSuffix}", state);
     }
 
     private static string DescribeIn(TimeSpan remaining)

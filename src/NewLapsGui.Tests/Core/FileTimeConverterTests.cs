@@ -47,6 +47,34 @@ public sealed class FileTimeConverterTests
         Assert.Null(FileTimeConverter.FromFileTime(-1));
     }
 
+    [Theory]
+    [InlineData(0L, true)]
+    [InlineData(long.MaxValue, true)]
+    [InlineData(null, false)]
+    [InlineData(-1L, false)]
+    [InlineData(long.MaxValue - 1, false)]
+    public void IsValidFileTime_RecognizesSentinelsAndRejectsMissingOrOutOfRangeValues(
+        long? fileTime, bool expected)
+    {
+        Assert.Equal(expected, FileTimeConverter.IsValidFileTime(fileTime));
+    }
+
+    [Fact]
+    public void IsValidFileTime_ConvertibleTimestamp_ReturnsTrue()
+    {
+        long fileTime = new DateTimeOffset(2026, 6, 5, 14, 30, 0, TimeSpan.Zero).ToFileTime();
+
+        Assert.True(FileTimeConverter.IsValidFileTime(fileTime));
+    }
+
+    [Fact]
+    public void IsValidFileTime_JustAboveDateTimeOffsetRange_ReturnsFalse()
+    {
+        long fileTime = DateTimeOffset.MaxValue.ToFileTime() + 1;
+
+        Assert.False(FileTimeConverter.IsValidFileTime(fileTime));
+    }
+
     [Fact]
     public void ToFileTimeUtcNow_IsBetweenSurroundingSamples()
     {

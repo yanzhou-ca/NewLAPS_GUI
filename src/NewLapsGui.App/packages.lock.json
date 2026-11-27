@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "dependencies": {
+    ".NETFramework,Version=v4.8": {
+      "newlapsgui.core": {
+        "type": "Project"
+      },
+      "newlapsgui.infrastructure": {
+        "type": "Project",
+        "dependencies": {
+          "NewLapsGui.Core": "[3.2.0, )"
+        }
+      }
+    },
+    ".NETFramework,Version=v4.8/win-x64": {},
+    ".NETFramework,Version=v4.8/win-x86": {}
+  }
+}

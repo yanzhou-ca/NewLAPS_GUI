@@ -6,7 +6,142 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
-## [Unreleased]
+## [3.2.0] — 2026-11-27
+
+A security and reliability release. In short:
+
+- **Remote Desktop no longer stages the password anywhere.** It checks the host first, copies the
+  password to a privacy-flagged clipboard (excluded from clipboard history and cloud sync), and
+  opens the in-box sign-in prompt with only the username prefilled. Paste with Ctrl+V.
+- **Encrypted Windows LAPS retrieval is stricter and more compatible.** It is bound to the exact
+  AD object, runs PowerShell in a kill-on-close sandbox with a 30-second limit, and works on
+  WDAC/AppLocker-locked admin workstations and from 32-bit builds.
+- **LDAP requires signing and sealing**, and every directory call has an explicit time limit.
+- **The clipboard is handled safely**: busy-clipboard copies no longer freeze or silently fail,
+  the 30-second clear retries and only clears the app's own copy, and expiring a password clears
+  the old one.
+- **The window is resizable**, missing metadata shows "Unknown" instead of looking like "Never",
+  and accessibility and contrast are improved.
+
+### Security
+
+- **LDAP transport now fails closed** — directory connections require Negotiate, LDAPv3,
+  signing, and SASL sealing before bind. Cancellation and 30-second caller bounds are explicit;
+  a native LDAP request already in flight cannot be guaranteed abandoned on .NET Framework 4.8,
+  so post-send rotation timeout, connection loss, or cancellation returns `RotationOutcomeUnknown`
+  rather than success or an ordinary connection failure.
+- **Encrypted LAPS retrieval is bound to the exact AD object** — decryption uses the queried
+  distinguished name, requires one matching result with `Success` status and
+  `EncryptedPassword` source, rejects empty credentials, and rejects DSRM sources. Parsing
+  handles Windows PowerShell numeric enum projections, ASCII-escaped strict UTF-8 output,
+  PowerShell 5.1 `\/Date(ms)\/` and ISO expiration values, duplicate JSON members, excessive
+  nesting, and invalid expiration metadata without echoing secrets.
+- **PowerShell execution is isolated and bounded** — only absolute in-box PowerShell/LAPS paths
+  run (via `Sysnative` from a 32-bit process on 64-bit Windows); DN/module values reach the
+  fixed, Constrained-Language-compatible script only through the child's environment block (so
+  WDAC/AppLocker-enforced workstations work); a suspended child enters a
+  kill-on-close Job Object before resume; `STARTUPINFOEX` restricts inherited handles to
+  NUL/stdout/stderr; execution is limited to 30 seconds and each output stream to 64 KiB.
+- **Clipboard copies are minimized and ownership-bound** — the secret is Unicode-only with
+  empty ANSI/OEM placeholders; Windows monitor/history/cloud exclusion formats are committed
+  before the text; token, sequence, and exact allocation identity are validated and cleared in
+  one native critical section. Failed privacy setup or uncertain writes fail closed.
+- **RDP stages no credential** — preflight has no registry/clipboard side effects, the connector
+  never receives the password, and only a transactional username hint/session record is written.
+  Per-user/server mutexes, commit markers, PID/start-time identities, rollback, overlap handling,
+  and stale reconciliation protect existing hints and saved credentials.
+- **Obsolete Credential Manager staging code removed** — the prompt-only RDP flow leaves existing
+  saved credentials untouched.
+
+### Changed
+
+- **Clipboard access is bounded and lifecycle-aware** — native calls run on short-lived STA
+  threads with per-attempt deadlines. Only transient `ExternalException` failures retry;
+  timed-out attempts remain tracked through late commit/rollback/cleanup and are quiesced during
+  shutdown, never blindly retried. The initial 30-second clear has bounded 1/2/4-second retries,
+  failed RDP launches clear immediately, and shutdown awaits quiescence before a final
+  ownership-checked clear within its five-second bound. Crashes, forced termination, and
+  third-party managers remain outside the guarantee.
+- **Remote Desktop is split into preflight and launch** — safe names, dual-stack TCP 3389
+  availability, and the absolute in-box `mstsc.exe` path are checked before Copy; launch then
+  stages the username and starts `mstsc /v:<computer> /prompt`. Cancellation after process start
+  terminates the child and rolls back the hint. IPv6 account instructions use one bracketed
+  formatter, and unsafe targets return `RdpTargetInvalid`. The probe is availability-only,
+  not DNS identity pinning.
+- **RDP cleanup is event-driven and reconcilable** — GUID-keyed `Process.Exited` handlers restore
+  the newest active/original hint without overwriting external changes. There is no parent
+  `ProcessExit` hook; interrupted non-secret records are reconciled on later use.
+- **UI operations are serialized and cancellation-aware** — Query, Copy, Rotate, and Connect
+  share one operation gate; rotation uses a snapshotted target; status updates marshal through
+  the captured `SynchronizationContext`; domain detection starts after the window appears.
+- **Successful rotation clears the old credential** — any app-owned clipboard copy is cleared,
+  the displayed password is masked/cleared, and the old result is hidden until a fresh query.
+- **Metadata now preserves tri-state** — missing/invalid expiration or last-logon values show
+  Unknown, explicit sentinels show Never, and relative phrases are marked `(at query)` snapshots.
+- **The window is resizable** — long distinguished names and status text can be given more
+  room. The content scrolls when it outgrows the window, the window keeps a minimum width, and
+  its height refits whenever the result card appears or disappears.
+- **Accessibility and contrast** — the progress bar ("Operation in progress") and the search
+  glyph have accessible names, and control borders were darkened (light `#767676`, dark
+  `#8A8A8A`) to meet the 3:1 non-text contrast guideline.
+- **Explicit x86/x64 builds** — the solution's x86/x64 configurations now produce native
+  platform builds instead of mapping to Any CPU. The release package remains Any CPU.
+- **Release inputs and artifacts are reproducible** — `global.json`, a cleared nuget.org source,
+  and committed lock files pin restore; one repository mutex covers restore/build/test/publish/
+  packaging. Payload hashes are checked against App and testhost output copies, ZIP order and
+  external attributes are verified, nonzero four-part versions are rejected, and same-version
+  artifacts are replaced only after verification. Authenticode signing is optional via `NEWLAPS_SIGN_CERTIFICATE` /
+  `NEWLAPS_SIGN_PASSWORD`, with `NEWLAPS_REQUIRE_SIGNATURE=1` enforcing valid signatures; current
+  artifacts are unsigned unless a trusted certificate is supplied.
+
+### Fixed
+
+- **Copy sometimes did nothing or froze the window** — a locked clipboard raised WPF
+  `COMException 0x800401D0` (`CLIPBRD_E_CANT_OPEN`) and synchronous retries blocked the UI.
+  Clipboard access now uses bounded STA operations and reports a specific retry message when
+  another program keeps it locked.
+- **Remote Desktop copied before preflight** — Connect now completes the side-effect-free
+  preflight before writing the clipboard. Preflight failure or busy clipboard launches nothing;
+  launch failure/cancellation clears the copied password with bounded retries.
+- **Clipboard auto-clear failed silently** — failed clears now retry with a neutral "retrying"
+  status and warn that the password may remain only once the bounded retries are exhausted.
+  Ownership checks prevent clearing a later copy, even when its text is identical. A Copy or
+  Remote Desktop attempt whose clear timer cannot be scheduled is reported as an error, and the
+  Remote Desktop message says the client was not started.
+- **RDP hint cleanup could restore stale or external state** — transactional records now
+  reconcile dead/PID-reused sessions and expired launch leases, preserve the newest live hint,
+  and leave unrelated external changes intact.
+- **Rotation left the old credential available** — success masks/clears it and requires a new
+  query. `RotationOutcomeUnknown` also masks/clears it and warns to query again; definitive
+  failures leave the current result unchanged.
+- **Missing metadata could look like Never** — invalid/absent FILETIME and UAC values now show
+  Unknown, while only explicit sentinels render Never; relative expiration/logon text no longer
+  implies a live countdown.
+- **RDP hint failures now use an accurate name** — `RdpUsernameHintFailed` has status text
+  explaining that the Remote Desktop username hint could not be prepared.
+- **`build-release.cmd` failed when started from a PowerShell 7 terminal** — Windows PowerShell
+  5.1 inherited PowerShell 7's module path and could not load cmdlets such as `Get-FileHash`.
+  The script now clears `PSModulePath` before starting the release pipeline.
+
+### Tests
+
+- Added regression coverage for exact-DN decryption, numeric enum projection, strict UTF-8,
+  duplicate-member/depth validation, DSRM rejection, and secret-free diagnostics, plus a
+  Constrained Language round trip of the real projection/escaping script through Windows
+  PowerShell 5.1 with non-ASCII values passed in the child environment.
+- Added process-runner/Job Object tests for suspended assignment, `STARTUPINFOEX` handle
+  allow-listing, output caps, timeout/cancellation, process-tree termination, and late faults.
+- Expanded native clipboard tests for Unicode/ANSI/OEM payloads, privacy formats, token +
+  sequence + allocation identity, rollback, blocked late commit/rollback/cleanup, bounded
+  quiescence, terminal late-cleanup failure, and shutdown ordering.
+- Expanded RDP tests for preflight-before-copy, absolute client paths, launch-failure cleanup,
+  transactional begin/attach/end, overlapping sessions, stale/PID-reuse reconciliation, and
+  preservation of external hints.
+- Added LDAP post-send ambiguity, metadata tri-state/query-snapshot, rotation masking,
+  UI cancellation/`SynchronizationContext` preemption, legacy password validation, exact JSON
+  depth, startup-deadline, process-identity cleanup, and release lock/hash/order/attribute/version
+  coverage. The suite now has 521 unit tests; the Release unit and warning-as-error build gates
+  pass, and deterministic packaging and signing branches were verified.
 
 ## [3.1.0] — 2026-08-27
 
@@ -165,7 +300,7 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   displaced pre-existing credential is captured first and restored, and anything a manually
   checked "Remember me" wrote is removed when the session ends — a rotated LAPS password is
   never left remembered. New error codes `RdpClientUnavailable` /
-  `RdpCredentialStoreFailed`.
+  `RdpUsernameHintFailed`.
 - **Leading search icon in the computer-name input** — a `Segoe Fluent Icons` magnifying-glass
   glyph (`U+E721`) now anchors the caret at the left edge of the focused empty field, eliminating
   the WPF text-view inset gap that previously made the caret appear to float or embed inside the

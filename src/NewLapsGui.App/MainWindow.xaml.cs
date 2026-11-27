@@ -1,4 +1,5 @@
 using System;
+using System.ComponentModel;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Automation.Peers;
@@ -42,18 +43,46 @@ public partial class MainWindow : Window
         }
     }
 
-    /// <summary>Wires the composed ViewModel to the view and runs its initial domain detection.</summary>
+    /// <summary>Wires the composed ViewModel to the view; startup initializes it asynchronously.</summary>
     public void AttachViewModel(MainViewModel viewModel)
     {
         ViewModel = viewModel;
         DataContext = viewModel;
         viewModel.StatusChanged += OnStatusChanged;
-        viewModel.Initialize();
+        viewModel.PropertyChanged += OnViewModelPropertyChanged;
 
-        // The first status is set during Initialize(), before the window is shown and has an
-        // automation peer, so announce once on load — this is how an initial error (e.g. not
-        // domain-joined) reaches a screen reader.
+        // Initialization starts after the window is shown. Announce the current status on load;
+        // subsequent detecting/ready/error updates arrive through StatusChanged.
         Loaded += (_, _) => AnnounceStatus();
+    }
+
+    /// <summary>
+    /// WPF switches SizeToContent to Manual once the user resizes the window. Refit the height
+    /// (keeping the user's width) when the result card appears or disappears, so a new result is
+    /// not left below the fold; the ScrollViewer covers any other growth.
+    /// </summary>
+    private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName != nameof(MainViewModel.IsResultVisible))
+        {
+            return;
+        }
+
+        if (!Dispatcher.CheckAccess())
+        {
+            Dispatcher.BeginInvoke(new Action(RefitHeightToContent));
+            return;
+        }
+
+        RefitHeightToContent();
+    }
+
+    private void RefitHeightToContent()
+    {
+        if (WindowState == WindowState.Normal)
+        {
+            SizeToContent = SizeToContent.Height;
+        }
     }
 
     /// <summary>Fired on every status update (even identical text) so the result is re-announced.</summary>

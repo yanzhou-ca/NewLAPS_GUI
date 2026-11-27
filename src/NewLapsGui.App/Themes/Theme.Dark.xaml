@@ -23,7 +23,7 @@
     <SolidColorBrush x:Key="ControlDisabledBrush" Color="#2B2B2B" />
 
     <!-- Strokes: stronger grays so borders read on dark fills. -->
-    <SolidColorBrush x:Key="ControlBorderBrush" Color="#5C5C5C" />
+    <SolidColorBrush x:Key="ControlBorderBrush" Color="#8A8A8A" />
     <SolidColorBrush x:Key="ControlBorderStrongBrush" Color="#808080" />
 
     <!-- Text -->

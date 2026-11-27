@@ -4,8 +4,9 @@ namespace NewLapsGui.App;
 /// Formats a computer's last domain logon for the result card's "Last AD logon" row.
 /// <c>lastLogonTimestamp</c> is a replicated attribute that can lag the true last logon by up to
 /// ~14 days, so the phrasing is deliberately approximate ("about N days ago") and no absolute
-/// date is shown (it would look falsely precise). Pure and takes <paramref name="now"/> so it is
-/// deterministically unit-testable without a clock.
+/// date is shown (it would look falsely precise). Relative wording is marked as a query-time
+/// snapshot. Pure and takes <paramref name="now"/> so it is deterministically unit-testable without
+/// a clock.
 /// </summary>
 public static class LastLogonFormatter
 {
@@ -18,9 +19,17 @@ public static class LastLogonFormatter
     private static readonly DateTimeOffset SentinelCutoff =
         new DateTimeOffset(2000, 1, 1, 0, 0, 0, TimeSpan.Zero);
 
-    /// <summary>Returns the display string for a last-logon time. Never throws.</summary>
-    public static string Format(DateTimeOffset? lastLogon, DateTimeOffset now)
+    /// <summary>
+    /// Returns the display string for a last-logon time. A known <c>null</c> means "Never"; an
+    /// unknown timestamp is shown as "Unknown". Never throws.
+    /// </summary>
+    public static string Format(DateTimeOffset? lastLogon, DateTimeOffset now, bool isKnown = true)
     {
+        if (!isKnown)
+        {
+            return "Unknown";
+        }
+
         if (lastLogon is null)
         {
             return "Never";
@@ -34,11 +43,12 @@ public static class LastLogonFormatter
 
         TimeSpan ago = now - logon;
         int days = (int)ago.TotalDays; // truncates toward zero (the floor for a positive span)
-        return days switch
+        string relative = days switch
         {
             <= 0 => "today",
             1 => "about 1 day ago",
             _ => $"about {days} days ago",
         };
+        return relative + " (at query)";
     }
 }

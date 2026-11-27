@@ -18,4 +18,10 @@
     <Reference Include="System.Web.Extensions" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- Unique-member validation is infrastructure-adjacent but must run before decryption. -->
+    <InternalsVisibleTo Include="NewLapsGui.Infrastructure" />
+    <InternalsVisibleTo Include="NewLapsGui.Tests" />
+  </ItemGroup>
+
 </Project>

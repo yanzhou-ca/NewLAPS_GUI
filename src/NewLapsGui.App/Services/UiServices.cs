@@ -1,14 +1,28 @@
+using System.ComponentModel;
+
 namespace NewLapsGui.App.Services;
 
-/// <summary>Clipboard access, abstracted so the ViewModel stays unit-testable (design §8.2).</summary>
+/// <summary>
+/// Clipboard access, abstracted so the ViewModel stays unit-testable (design §8.2). Transient
+/// <see cref="ExternalException"/> failures retry briefly; native attempts have independent
+/// deadlines, and timed-out work is tracked/quiesced rather than blindly retried.
+/// </summary>
 public interface IClipboardService
 {
-    void SetText(string text);
+    /// <summary>Writes text and returns an opaque ownership token for that exact write.</summary>
+    Task<long> SetTextAsync(string text);
 
-    /// <summary>Best-effort current clipboard text, used for compare-before-clear.</summary>
-    Task<string?> GetTextAsync();
+    /// <summary>Atomically clears the clipboard only if its private ownership marker still matches.
+    /// Returns <c>false</c> without clearing when newer content has replaced it.</summary>
+    Task<bool> ClearIfOwnershipMatchesAsync(long token);
 
-    void Clear();
+    /// <summary>
+    /// Waits, within <paramref name="timeout"/>, for outstanding native STA attempts and their
+    /// late commit/rollback/cleanup tasks. A timeout does not forget that work; a later call can
+    /// observe its terminal result. Late cleanup failures are surfaced as
+    /// <see cref="ClipboardCleanupException"/>.
+    /// </summary>
+    Task QuiesceAsync(TimeSpan timeout, CancellationToken cancellationToken = default);
 }
 
 /// <summary>Modal dialogs (confirmation / message), abstracted away from the ViewModel.</summary>

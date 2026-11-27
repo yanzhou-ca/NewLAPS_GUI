@@ -7,7 +7,7 @@ namespace NewLapsGui.Infrastructure.Laps;
 /// (detailed-design §6.3). The decryptor builds a single error-description string from the
 /// PowerShell error/exception and routes it here, so the classification is unit-testable
 /// without the in-box tooling or a live domain. The keyword matching is heuristic and should
-/// be confirmed against real tooling output (see docs/tasks/decisions.md).
+/// be confirmed against real tooling output.
 /// </summary>
 internal static class LapsDecryptorErrorMapper
 {
@@ -32,6 +32,7 @@ internal static class LapsDecryptorErrorMapper
 
         // The caller is not an authorized decryptor (DPAPI-NG decrypt denied).
         if (text.Contains("not authorized")
+            || text.Contains("notauthorized")
             || text.Contains("unauthorized")
             || text.Contains("authorizeddecryptor")
             || text.Contains("access is denied")

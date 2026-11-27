@@ -9,6 +9,7 @@
   -->
   <PropertyGroup>
     <TargetFramework>net48</TargetFramework>
+    <RuntimeIdentifiers>win-x86;win-x64</RuntimeIdentifiers>
     <RootNamespace>NewLapsGui.Tests</RootNamespace>
     <AssemblyName>NewLapsGui.Tests</AssemblyName>
     <IsPackable>false</IsPackable>

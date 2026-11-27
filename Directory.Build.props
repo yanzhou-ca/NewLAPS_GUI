@@ -23,14 +23,27 @@
            silently rather than the code being clean.
       Relying on a silently-inert analyzer would give false confidence, so the quality gate is
       instead carried by: warnings-as-errors over the compiler + nullable analysis (which DO run),
-      the 135 unit tests, and manual security/logic review. Re-enable the analyzers only once the
+      the unit suite, and manual security/logic review. Re-enable the analyzers only once the
       SDK and analyzer package versions are aligned so they demonstrably emit diagnostics.
     -->
     <EnableNETAnalyzers>false</EnableNETAnalyzers>
     <Deterministic>true</Deterministic>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
     <!-- Product version stamped into the assemblies (matches the release tag). -->
-    <Version>3.1.0</Version>
+    <Version>3.2.0</Version>
+    <!-- Commit a packages.lock.json beside every project for reproducible restores. -->
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+  </PropertyGroup>
+
+  <!-- Keep Any CPU as the default while making explicit architecture builds native. -->
+  <PropertyGroup Condition="'$(Platform)' == 'Any CPU' Or '$(Platform)' == 'AnyCPU' Or '$(Platform)' == ''">
+    <PlatformTarget>AnyCPU</PlatformTarget>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Platform)' == 'x86'">
+    <PlatformTarget>x86</PlatformTarget>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Platform)' == 'x64'">
+    <PlatformTarget>x64</PlatformTarget>
   </PropertyGroup>
 
 </Project>

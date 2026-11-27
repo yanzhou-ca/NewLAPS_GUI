@@ -12,6 +12,7 @@ public sealed class LapsService : ILapsService
     /// useful as a "did you mean" hint, so the service short-circuits without touching the
     /// directory.</summary>
     private const int MinSuggestionPrefixLength = 3;
+    private const int MaxLegacyPasswordLength = 256;
 
     /// <summary>The service fetches one extra name beyond what the UI displays so the caller can
     /// tell whether the list was truncated (and append "…" to invite the user to narrow).</summary>
@@ -79,7 +80,8 @@ public sealed class LapsService : ILapsService
         {
             case LapsSource.WindowsLapsEncrypted:
             {
-                Result<LapsCredential> decrypted = await _decryptor.GetDecryptedPasswordAsync(shortHostName, ct);
+                Result<LapsCredential> decrypted = await _decryptor.GetDecryptedPasswordAsync(
+                    attrs.DistinguishedName, ct);
                 if (!decrypted.IsSuccess)
                 {
                     return Result<LapsPasswordInfo>.Failure(decrypted.ErrorCode, decrypted.Diagnostic);
@@ -102,14 +104,37 @@ public sealed class LapsService : ILapsService
             }
 
             default: // LapsSource.LegacyLapsCleartext — account is always the built-in Administrator.
-                cred = new LapsCredential("Administrator", attrs.LegacyPassword!);
+            {
+                string legacyPassword = attrs.LegacyPassword!;
+                if (string.IsNullOrWhiteSpace(legacyPassword) || legacyPassword.Length > MaxLegacyPasswordLength)
+                {
+                    return Result<LapsPasswordInfo>.Failure(
+                        LapsErrorCode.Unknown,
+                        "The Legacy LAPS password is blank or exceeds the maximum supported length.");
+                }
+
+                cred = new LapsCredential("Administrator", legacyPassword);
                 break;
+            }
         }
 
-        // Expiration comes from the attribute that matches the chosen source.
-        DateTimeOffset? expiration = source == LapsSource.LegacyLapsCleartext
-            ? FileTimeConverter.FromFileTime(attrs.LegacyExpirationFileTime)
-            : FileTimeConverter.FromFileTime(attrs.WindowsExpirationFileTime);
+        // The encrypted cmdlet resolves the credential and expiration together. Prefer that
+        // timestamp; only legacy cmdlet output without it falls back to the LDAP attribute.
+        long? rawExpirationFileTime = source == LapsSource.LegacyLapsCleartext
+            ? attrs.LegacyExpirationFileTime
+            : attrs.WindowsExpirationFileTime;
+        DateTimeOffset? expiration = source switch
+        {
+            LapsSource.LegacyLapsCleartext =>
+                FileTimeConverter.FromFileTime(attrs.LegacyExpirationFileTime),
+            LapsSource.WindowsLapsEncrypted =>
+                cred.ExpirationTime ?? FileTimeConverter.FromFileTime(attrs.WindowsExpirationFileTime),
+            _ => FileTimeConverter.FromFileTime(attrs.WindowsExpirationFileTime),
+        };
+        // A timestamp supplied by the decryptor is already validated. Otherwise, only a valid raw
+        // FILETIME (including the never-expires sentinel) proves that the null expiration is known.
+        bool isExpirationKnown = expiration is not null
+            || FileTimeConverter.IsValidFileTime(rawExpirationFileTime);
 
         // General computer context for the result card. lastLogonTimestamp is replicated with a
         // ~14-day lag, so LastLogonTime is an approximation the UI labels as such; the disabled
@@ -119,7 +144,9 @@ public sealed class LapsService : ILapsService
             attrs.OperatingSystemVersion,
             FileTimeConverter.FromFileTime(attrs.LastLogonFileTime),
             attrs.UserAccountControl.HasValue
-                && (attrs.UserAccountControl.Value & UserAccountControlDisabledFlag) != 0);
+                && (attrs.UserAccountControl.Value & UserAccountControlDisabledFlag) != 0,
+            FileTimeConverter.IsValidFileTime(attrs.LastLogonFileTime),
+            attrs.UserAccountControl.HasValue);
 
         return Result<LapsPasswordInfo>.Success(new LapsPasswordInfo(
             attrs.ComputerName,
@@ -128,7 +155,8 @@ public sealed class LapsService : ILapsService
             cred.Password,
             expiration,
             source,
-            context));
+            context,
+            isExpirationKnown));
     }
 
     public Task<Result> RotatePasswordAsync(LapsPasswordInfo current, CancellationToken ct = default)

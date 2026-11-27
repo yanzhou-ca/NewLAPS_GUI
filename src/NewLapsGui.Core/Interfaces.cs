@@ -1,3 +1,6 @@
+using System.Net;
+using System.Net.Sockets;
+
 namespace NewLapsGui.Core;
 
 /// <summary>
@@ -32,8 +35,12 @@ public interface IDirectoryService
 /// </summary>
 public interface ILapsDecryptor
 {
+    /// <summary>
+    /// Decrypts the encrypted password for the exact AD distinguished name returned by the
+    /// directory lookup. A short host name is not an identity for this operation.
+    /// </summary>
     Task<Result<LapsCredential>> GetDecryptedPasswordAsync(
-        string shortHostName, CancellationToken ct = default);
+        string computerDistinguishedName, CancellationToken ct = default);
 }
 
 /// <summary>Parses the <c>msLAPS-Password</c> cleartext JSON into a credential (detailed-design §7.3).</summary>
@@ -67,23 +74,37 @@ public interface ILapsService
         LapsPasswordInfo current, CancellationToken ct = default);
 }
 
-/// <summary>
-/// Starts an interactive Remote Desktop session to a computer using an explicit credential
-/// (the queried LAPS account + password). Implementations stage the credential where the
-/// in-box RDP client picks it up (including NLA pre-authentication), launch the in-box
-/// <c>mstsc.exe</c>, and remove the staged credential again once the session process ends.
-/// Returns as soon as the client has been launched, not when the session closes.
-/// </summary>
+/// <summary>A validated Remote Desktop target that can be launched after credential staging.</summary>
+public sealed record RdpPreflight(string ComputerName, string AccountName)
+{
+    /// <summary>The local-account form shown in instructions, with IPv6 literals bracketed.</summary>
+    public string AccountDisplayName => RdpAccountFormatter.Format(ComputerName, AccountName);
+}
+
+/// <summary>Formats a validated RDP host/account pair for display and username hints.</summary>
+public static class RdpAccountFormatter
+{
+    public static string Format(string computerName, string accountName)
+    {
+        string host = IPAddress.TryParse(computerName, out IPAddress? address)
+            && address.AddressFamily == AddressFamily.InterNetworkV6
+            ? "[" + computerName + "]"
+            : computerName;
+        return host + "\\" + accountName;
+    }
+}
+
+/// <summary>Launches an interactive Remote Desktop prompt; the caller supplies the password via the clipboard.</summary>
 public interface IRdpConnectService
 {
-    Task<Result> ConnectAsync(
-        string computerName, string accountName, string password, CancellationToken ct = default);
+    /// <summary>Validates the target and verifies RDP reachability and the in-box client without side effects.</summary>
+    Task<Result<RdpPreflight>> PreflightAsync(
+        string computerName, string accountName, CancellationToken ct = default);
 
-    /// <summary>
-    /// False when the client OS (Windows Defender Credential Guard / VBS) blocks the
-    /// delegation of saved credentials to Remote Desktop by design; the caller should then
-    /// hand the password to the user (e.g. via the clipboard) for interactive entry, since a
-    /// silent sign-in is impossible on such machines.
-    /// </summary>
-    bool CanUseSavedCredentials();
+    /// <summary>Stages the username hint and launches the client for an already-preflighted target.</summary>
+    Task<Result> LaunchAsync(RdpPreflight preflight, CancellationToken ct = default);
+
+    /// <summary>Compatibility convenience that preflights and then launches the target.</summary>
+    Task<Result> ConnectAsync(
+        string computerName, string accountName, CancellationToken ct = default);
 }

@@ -231,6 +231,7 @@
                                     <ColumnDefinition Width="*" />
                                 </Grid.ColumnDefinitions>
                                 <TextBlock x:Name="SearchIcon" Grid.Column="0" Text="&#xE721;"
+                                           AutomationProperties.Name="Search"
                                            FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14"
                                            Foreground="{StaticResource TextPlaceholderBrush}"
                                            VerticalAlignment="Center" HorizontalAlignment="Center"

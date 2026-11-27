@@ -26,12 +26,30 @@ public sealed class ExpirationFormatterTests
     }
 
     [Fact]
+    public void Format_UnknownNullExpiration_IsUnknownAndNeutral()
+    {
+        var (display, state) = ExpirationFormatter.Format(null, Now, isKnown: false);
+
+        Assert.Equal("Unknown", display);
+        Assert.Equal(ExpirationState.Never, state);
+    }
+
+    [Fact]
+    public void Format_UnknownExpiration_IgnoresSuppliedTimestamp()
+    {
+        var (display, state) = ExpirationFormatter.Format(Now + TimeSpan.FromDays(30), Now, isKnown: false);
+
+        Assert.Equal("Unknown", display);
+        Assert.Equal(ExpirationState.Never, state);
+    }
+
+    [Fact]
     public void Format_FarFuture_IsOkWithRelativeDays()
     {
         DateTimeOffset exp = Now + TimeSpan.FromDays(30);
         var (display, state) = ExpirationFormatter.Format(exp, Now);
 
-        Assert.Equal($"{Local(exp)} · in 30 days", display);
+        Assert.Equal($"{Local(exp)} · in 30 days (at query)", display);
         Assert.Equal(ExpirationState.Ok, state);
     }
 
@@ -41,7 +59,7 @@ public sealed class ExpirationFormatterTests
         DateTimeOffset exp = Now + TimeSpan.FromDays(3) + TimeSpan.FromSeconds(1);
         var (display, state) = ExpirationFormatter.Format(exp, Now);
 
-        Assert.Equal($"{Local(exp)} · in 3 days", display);
+        Assert.Equal($"{Local(exp)} · in 3 days (at query)", display);
         Assert.Equal(ExpirationState.Ok, state);
     }
 
@@ -51,7 +69,7 @@ public sealed class ExpirationFormatterTests
         DateTimeOffset exp = Now + TimeSpan.FromDays(3);
         var (display, state) = ExpirationFormatter.Format(exp, Now);
 
-        Assert.Equal($"{Local(exp)} · in 3 days", display);
+        Assert.Equal($"{Local(exp)} · in 3 days (at query)", display);
         Assert.Equal(ExpirationState.Soon, state);
     }
 
@@ -61,7 +79,7 @@ public sealed class ExpirationFormatterTests
         DateTimeOffset exp = Now + TimeSpan.FromDays(2);
         var (display, state) = ExpirationFormatter.Format(exp, Now);
 
-        Assert.Equal($"{Local(exp)} · in 2 days", display);
+        Assert.Equal($"{Local(exp)} · in 2 days (at query)", display);
         Assert.Equal(ExpirationState.Soon, state);
     }
 
@@ -71,7 +89,7 @@ public sealed class ExpirationFormatterTests
         DateTimeOffset exp = Now + TimeSpan.FromDays(1);
         var (display, state) = ExpirationFormatter.Format(exp, Now);
 
-        Assert.Equal($"{Local(exp)} · in 1 day", display);
+        Assert.Equal($"{Local(exp)} · in 1 day (at query)", display);
         Assert.Equal(ExpirationState.Soon, state);
     }
 
@@ -81,7 +99,7 @@ public sealed class ExpirationFormatterTests
         DateTimeOffset exp = Now + TimeSpan.FromHours(6);
         var (display, state) = ExpirationFormatter.Format(exp, Now);
 
-        Assert.Equal($"{Local(exp)} · in under a day", display);
+        Assert.Equal($"{Local(exp)} · in under a day (at query)", display);
         Assert.Equal(ExpirationState.Soon, state);
     }
 
@@ -91,7 +109,7 @@ public sealed class ExpirationFormatterTests
         DateTimeOffset exp = Now - TimeSpan.FromDays(5);
         var (display, state) = ExpirationFormatter.Format(exp, Now);
 
-        Assert.Equal("Expired · 5 days ago", display);
+        Assert.Equal("Expired · 5 days ago (at query)", display);
         Assert.Equal(ExpirationState.Expired, state);
     }
 
@@ -101,7 +119,7 @@ public sealed class ExpirationFormatterTests
         DateTimeOffset exp = Now - TimeSpan.FromDays(1);
         var (display, state) = ExpirationFormatter.Format(exp, Now);
 
-        Assert.Equal("Expired · 1 day ago", display);
+        Assert.Equal("Expired · 1 day ago (at query)", display);
         Assert.Equal(ExpirationState.Expired, state);
     }
 
@@ -111,7 +129,7 @@ public sealed class ExpirationFormatterTests
         DateTimeOffset exp = Now - TimeSpan.FromHours(12);
         var (display, state) = ExpirationFormatter.Format(exp, Now);
 
-        Assert.Equal("Expired · under a day ago", display);
+        Assert.Equal("Expired · under a day ago (at query)", display);
         Assert.Equal(ExpirationState.Expired, state);
     }
 

@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
+using System.Threading;
 using System.Windows.Input;
 
 namespace NewLapsGui.App.Mvvm;
@@ -68,7 +69,7 @@ public sealed class AsyncRelayCommand : IAsyncRelayCommand
     private readonly Func<Task> _execute;
     private readonly Func<bool>? _canExecute;
     private readonly Action<Exception>? _onError;
-    private bool _isRunning;
+    private int _runningCount;
 
     /// <param name="onError">
     /// Invoked on the UI thread when <see cref="Execute"/> catches an *unexpected* exception
@@ -85,7 +86,7 @@ public sealed class AsyncRelayCommand : IAsyncRelayCommand
 
     public event EventHandler? CanExecuteChanged;
 
-    public bool CanExecute(object? parameter) => !_isRunning && (_canExecute?.Invoke() ?? true);
+    public bool CanExecute(object? parameter) => Volatile.Read(ref _runningCount) == 0 && (_canExecute?.Invoke() ?? true);
 
     public async void Execute(object? parameter)
     {
@@ -105,16 +106,21 @@ public sealed class AsyncRelayCommand : IAsyncRelayCommand
 
     public async Task ExecuteAsync(object? parameter)
     {
-        _isRunning = true;
-        NotifyCanExecuteChanged();
+        if (Interlocked.Increment(ref _runningCount) == 1)
+        {
+            NotifyCanExecuteChanged();
+        }
+
         try
         {
             await _execute();
         }
         finally
         {
-            _isRunning = false;
-            NotifyCanExecuteChanged();
+            if (Interlocked.Decrement(ref _runningCount) == 0)
+            {
+                NotifyCanExecuteChanged();
+            }
         }
     }
 

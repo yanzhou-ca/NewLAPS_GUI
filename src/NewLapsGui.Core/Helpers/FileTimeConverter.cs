@@ -17,7 +17,7 @@ public static class FileTimeConverter
     /// </summary>
     public static DateTimeOffset? FromFileTime(long? fileTime)
     {
-        if (fileTime is null)
+        if (fileTime is null || !IsValidFileTime(fileTime))
         {
             return null;
         }
@@ -27,13 +27,34 @@ public static class FileTimeConverter
             return null; // "never expires" sentinel
         }
 
+        return DateTimeOffset.FromFileTime(fileTime.Value);
+    }
+
+    /// <summary>
+    /// Whether a raw FILETIME is present and representable. <c>0</c> is the valid expired sentinel
+    /// and <see cref="long.MaxValue"/> is the valid never-expires sentinel; null and values outside
+    /// the <see cref="DateTimeOffset"/> range are invalid.
+    /// </summary>
+    public static bool IsValidFileTime(long? fileTime)
+    {
+        if (fileTime is null)
+        {
+            return false;
+        }
+
+        if (fileTime.Value == long.MaxValue)
+        {
+            return true;
+        }
+
         try
         {
-            return DateTimeOffset.FromFileTime(fileTime.Value);
+            _ = DateTimeOffset.FromFileTime(fileTime.Value);
+            return true;
         }
         catch (ArgumentOutOfRangeException)
         {
-            return null;
+            return false;
         }
     }
 

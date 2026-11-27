@@ -62,11 +62,12 @@ public sealed class LapsServiceTests
     // ---- Encrypted source ----
 
     [Fact]
-    public async Task GetPasswordAsync_EncryptedPresent_UsesDecryptorAndWindowsExpiration()
+    public async Task GetPasswordAsync_EncryptedDecryptorOmitsExpiration_FallsBackToWindowsExpiration()
     {
         GivenComputer(Attrs(hasEncrypted: true, winExp: SampleFileTime));
-        _decryptor.GetDecryptedPasswordAsync("PC001", Arg.Any<CancellationToken>())
-                  .Returns(Task.FromResult(Result<LapsCredential>.Success(new LapsCredential("Administrator", "decrypted-pw"))));
+        _decryptor.GetDecryptedPasswordAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+                  .Returns(Task.FromResult(Result<LapsCredential>.Success(
+                      new LapsCredential("Administrator", "decrypted-pw", null))));
 
         var result = await _service.GetPasswordAsync("PC001");
 
@@ -75,7 +76,62 @@ public sealed class LapsServiceTests
         Assert.Equal("Administrator", result.Value.AccountName);
         Assert.Equal("decrypted-pw", result.Value.Password);
         Assert.Equal(SampleExpiry.UtcDateTime, result.Value.ExpirationTime!.Value.UtcDateTime);
+        Assert.True(result.Value.IsExpirationKnown);
         Assert.Equal("CN=PC001,OU=Workstations,DC=corp,DC=local", result.Value.ComputerDistinguishedName);
+        await _decryptor.Received(1).GetDecryptedPasswordAsync(
+            "CN=PC001,OU=Workstations,DC=corp,DC=local", Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task GetPasswordAsync_EncryptedDecryptorExpiration_WinsOverStaleLdapExpiration()
+    {
+        var staleLdapExpiration = new DateTimeOffset(2026, 6, 4, 9, 0, 0, TimeSpan.Zero);
+        var decryptedExpiration = new DateTimeOffset(2026, 6, 5, 16, 45, 0, TimeSpan.Zero);
+        GivenComputer(Attrs(hasEncrypted: true, winExp: staleLdapExpiration.ToFileTime()));
+        _decryptor.GetDecryptedPasswordAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+                  .Returns(Task.FromResult(Result<LapsCredential>.Success(
+                      new LapsCredential("Administrator", "decrypted-pw", decryptedExpiration))));
+
+        var result = await _service.GetPasswordAsync("PC001");
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(LapsSource.WindowsLapsEncrypted, result.Value!.Source);
+        Assert.Equal(decryptedExpiration, result.Value.ExpirationTime);
+        Assert.True(result.Value.IsExpirationKnown);
+    }
+
+    [Fact]
+    public async Task GetPasswordAsync_EncryptedDecryptorExpiration_WithMissingLdapExpiration_RemainsKnown()
+    {
+        GivenComputer(Attrs(hasEncrypted: true));
+        _decryptor.GetDecryptedPasswordAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+                  .Returns(Task.FromResult(Result<LapsCredential>.Success(
+                      new LapsCredential("Administrator", "decrypted-pw", SampleExpiry))));
+
+        var result = await _service.GetPasswordAsync("PC001");
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(SampleExpiry, result.Value!.ExpirationTime);
+        Assert.True(result.Value.IsExpirationKnown);
+    }
+
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData(-1L, false)]
+    [InlineData(0L, true)]
+    [InlineData(long.MaxValue, true)]
+    public async Task GetPasswordAsync_EncryptedLdapExpirationMetadata_DistinguishesUnknownFromNever(
+        long? expiration, bool expectedKnown)
+    {
+        GivenComputer(Attrs(hasEncrypted: true, winExp: expiration));
+        _decryptor.GetDecryptedPasswordAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+                  .Returns(Task.FromResult(Result<LapsCredential>.Success(
+                      new LapsCredential("Administrator", "decrypted-pw"))));
+
+        var result = await _service.GetPasswordAsync("PC001");
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(expectedKnown, result.Value!.IsExpirationKnown);
     }
 
     [Fact]
@@ -92,7 +148,8 @@ public sealed class LapsServiceTests
 
         Assert.Equal(LapsSource.WindowsLapsEncrypted, result.Value!.Source);
         Assert.Equal("enc-pw", result.Value.Password);
-        await _decryptor.Received(1).GetDecryptedPasswordAsync("PC001", Arg.Any<CancellationToken>());
+        await _decryptor.Received(1).GetDecryptedPasswordAsync(
+            "CN=PC001,OU=Workstations,DC=corp,DC=local", Arg.Any<CancellationToken>());
     }
 
     [Theory]
@@ -127,7 +184,24 @@ public sealed class LapsServiceTests
         Assert.Equal("CustomAdmin", result.Value.AccountName);
         Assert.Equal("clear-pw", result.Value.Password);
         Assert.Equal(SampleExpiry.UtcDateTime, result.Value.ExpirationTime!.Value.UtcDateTime);
+        Assert.True(result.Value.IsExpirationKnown);
         await _decryptor.DidNotReceive().GetDecryptedPasswordAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData(-1L, false)]
+    [InlineData(0L, true)]
+    [InlineData(long.MaxValue, true)]
+    public async Task GetPasswordAsync_WindowsCleartextExpirationMetadata_DistinguishesUnknownFromNever(
+        long? expiration, bool expectedKnown)
+    {
+        GivenComputer(Attrs(winJson: """{"n":"acct","p":"win-pw"}""", winExp: expiration));
+
+        var result = await _service.GetPasswordAsync("PC001");
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(expectedKnown, result.Value!.IsExpirationKnown);
     }
 
     [Fact]
@@ -173,7 +247,25 @@ public sealed class LapsServiceTests
         Assert.Equal("Windows 11 Pro", context.OperatingSystem);
         Assert.Equal("10.0 (22631)", context.OperatingSystemVersion);
         Assert.Equal(SampleExpiry.UtcDateTime, context.LastLogonTime!.Value.UtcDateTime);
+        Assert.True(context.IsLastLogonKnown);
         Assert.False(context.IsAccountDisabled);
+        Assert.True(context.IsAccountStateKnown);
+    }
+
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData(-1L, false)]
+    [InlineData(0L, true)]
+    [InlineData(long.MaxValue, true)]
+    public async Task GetPasswordAsync_LastLogonMetadata_DistinguishesUnknownFromNever(
+        long? lastLogon, bool expectedKnown)
+    {
+        GivenComputer(Attrs(winJson: """{"n":"acct","p":"win-pw"}""", lastLogon: lastLogon));
+
+        var result = await _service.GetPasswordAsync("PC001");
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(expectedKnown, result.Value!.Context!.IsLastLogonKnown);
     }
 
     [Fact]
@@ -187,6 +279,7 @@ public sealed class LapsServiceTests
 
         Assert.True(result.IsSuccess);
         Assert.True(result.Value!.Context!.IsAccountDisabled);
+        Assert.True(result.Value.Context.IsAccountStateKnown);
     }
 
     [Fact]
@@ -201,7 +294,9 @@ public sealed class LapsServiceTests
         Assert.Null(context.OperatingSystem);
         Assert.Null(context.OperatingSystemVersion);
         Assert.Null(context.LastLogonTime);
+        Assert.False(context.IsLastLogonKnown);
         Assert.False(context.IsAccountDisabled);
+        Assert.False(context.IsAccountStateKnown);
     }
 
     // ---- Legacy source ----
@@ -218,6 +313,65 @@ public sealed class LapsServiceTests
         Assert.Equal("Administrator", result.Value.AccountName);
         Assert.Equal("legacy-pw", result.Value.Password);
         Assert.Equal(SampleExpiry.UtcDateTime, result.Value.ExpirationTime!.Value.UtcDateTime);
+        Assert.True(result.Value.IsExpirationKnown);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("\t\r\n")]
+    public async Task GetPasswordAsync_LegacyBlankPassword_IsRejectedBeforeCredentialCreation(string password)
+    {
+        GivenComputer(Attrs(legacyPwd: password));
+
+        Result<LapsPasswordInfo> result = await _service.GetPasswordAsync("PC001");
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal(LapsErrorCode.Unknown, result.ErrorCode);
+        if (password.Length > 0)
+        {
+            Assert.DoesNotContain(password, result.Diagnostic ?? string.Empty, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public async Task GetPasswordAsync_LegacyUnreasonablyLongPassword_IsRejected()
+    {
+        GivenComputer(Attrs(legacyPwd: new string('x', 257)));
+
+        Result<LapsPasswordInfo> result = await _service.GetPasswordAsync("PC001");
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal(LapsErrorCode.Unknown, result.ErrorCode);
+        Assert.DoesNotContain("xxx", result.Diagnostic ?? string.Empty, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task GetPasswordAsync_LegacyPasswordAtMaximumLength_IsPreservedExactly()
+    {
+        string password = new('p', 256);
+        GivenComputer(Attrs(legacyPwd: password));
+
+        Result<LapsPasswordInfo> result = await _service.GetPasswordAsync("PC001");
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(password, result.Value!.Password);
+    }
+
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData(-1L, false)]
+    [InlineData(0L, true)]
+    [InlineData(long.MaxValue, true)]
+    public async Task GetPasswordAsync_LegacyExpirationMetadata_DistinguishesUnknownFromNever(
+        long? expiration, bool expectedKnown)
+    {
+        GivenComputer(Attrs(legacyPwd: "legacy-pw", legacyExp: expiration));
+
+        var result = await _service.GetPasswordAsync("PC001");
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(expectedKnown, result.Value!.IsExpirationKnown);
     }
 
     [Fact]
