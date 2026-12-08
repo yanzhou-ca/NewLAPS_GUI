@@ -6,6 +6,86 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
+## [4.0.0] — 2026-12-08
+
+A lean rewrite with a polished window. Day-to-day use is the same (query, copy, Remote Desktop,
+expire), but the application code is about 45% smaller (7,387 → 4,076 lines), and encrypted
+Windows LAPS is now decrypted in-process. In short:
+
+- **Encrypted Windows LAPS no longer runs PowerShell.** The encrypted password blob is read in the
+  same LDAP search as the other attributes and decrypted in-process with Windows DPAPI-NG
+  (`ncrypt.dll!NCryptUnprotectSecret`). The Windows LAPS PowerShell module is no longer required.
+- **A more polished window**: wider layout, a **Copy user** button for the Remote Desktop prompt,
+  clickable "Did you mean" suggestions, Expire set apart from Remote Desktop, and a Mica backdrop
+  that renders correctly on Windows 11.
+- **Simpler internals**: the clipboard, Remote Desktop, and view-model code were rewritten to a
+  fraction of their size, and a single `build.ps1` replaces the release pipeline.
+- **Trade-off**: several 3.2.0 hardening layers were replaced by simpler mechanisms, and the test
+  suite is much smaller. Both are listed under *Removed*.
+
+### Added
+
+- **Copy user** button beside *Account*: copies `HOST\Account` (IPv6 hosts bracketed) for pasting
+  into the Remote Desktop sign-in prompt.
+- **Clickable suggestions**: when a computer isn't found, the "Did you mean" names also appear as
+  buttons under the status line; clicking one runs that query.
+- **Keyboard**: the computer-name box takes focus and selects its text at startup and whenever it
+  gains focus; **Esc** clears it.
+- **`scripts/smoke-ad.ps1`**: a domain-joined end-to-end check. With `-ComparePowerShell` it
+  confirms that the in-process decryption returns exactly what `Get-LapsADPassword -AsPlainText`
+  returns.
+
+### Changed
+
+- **In-process DPAPI-NG decryption** (`NativeDpapiNgDecryptor`) replaces the PowerShell decryptor.
+  It strips the 16-byte Windows LAPS header, rejects blobs over 256 KiB, calls
+  `NCryptUnprotectSecret` silently, parses the UTF-16LE JSON, and zeroes the native and managed
+  plaintext buffers. Access-denied and missing-key statuses map to *not an authorized decryptor*.
+  `ILapsDecryptor` now takes the blob (`DecryptAsync(byte[])`) instead of a distinguished name.
+- **One LDAP round-trip per query**: the encrypted blob comes back with the other attributes, and
+  `defaultNamingContext` is cached after the first lookup. LDAP signing, sealing, and the
+  30-second bounds are unchanged.
+- **Clipboard** (873 → 338 lines): one `OpenClipboard` transaction sets the monitor, history, and
+  cloud exclusion formats plus `Clipboard Viewer Ignore` before the `CF_UNICODETEXT` text. Before
+  any clear, ownership is checked with `GetClipboardSequenceNumber()`. A busy clipboard is retried
+  3 times, 200 ms apart, with each attempt bounded to 1 second on its own STA thread.
+- **Remote Desktop** still preflights before copying (safe names, TCP 3389 within 2 seconds,
+  absolute `mstsc.exe` path) and launches `mstsc /v:<host> /prompt`. The per-server `UsernameHint`
+  registry value is set for the launch and restored to its previous value when mstsc exits, unless
+  something else changed it in the meantime.
+- **Expire password now**: the confirmation button reads *Expire password* in the danger style, and
+  the success message explains that the computer rotates on its next Group Policy refresh (or after
+  `gpupdate` on the target).
+- **Layout**: the window is 620 px wide (minimum 480; was 560/440); Remote Desktop sits on the left
+  and Expire on the far right; text-box padding is tighter; hover and focus borders on text boxes
+  are stronger (light `#4A4A4A`, dark `#A8A8A8`).
+- **Mica on Windows 11**: the DWM frame is now extended into the client area first, so the window
+  shows Mica (or the system fallback colour) instead of black.
+- **Shutdown clipboard cleanup** is bounded to 1 second (was 5).
+- **Build**: `build.ps1` builds Release with warnings as errors, runs the unit tests, publishes, and
+  zips the four-file app to `dist/`.
+
+### Removed
+
+- **PowerShell decryption path**: `WindowsLapsPowerShellDecryptor`, `WindowsLapsProcessRunner`,
+  `WindowsJobObject`, and `LapsDecryptorErrorMapper` (Job Object sandbox, environment-block inputs,
+  `Sysnative` handling, PowerShell 5.1 output parsing).
+- **Duplicate-member JSON validation** (`UniqueMemberJsonValidator`). The parser now relies on
+  `JavaScriptSerializer` with a length cap and a recursion limit of 16.
+- **Clipboard extras**: random ownership tokens, allocation identity markers, empty ANSI/OEM
+  placeholder formats, late-work quiescence, and the 1/2/4-second retry schedule for the automatic
+  clear. The 30-second clear now uses the same three short retries as Copy and reports a failure
+  on the status line.
+- **Transactional RDP hint records** (`TerminalServerClientState`): per-user/server mutexes, commit
+  markers, and stale-session reconciliation. If the app is killed while mstsc is open, the staged
+  username hint stays in the registry.
+- **Release pipeline**: `build-release.cmd`, `package-release.ps1`, `global.json`, the committed
+  `packages.lock.json` files, ZIP/hash/version verification, and the optional Authenticode signing
+  hook. Builds are no longer locked-restore reproducible.
+- **`docs/technical-overview.md`**, which described the 3.x PowerShell design.
+- **Tests**: 153 unit test cases (55 facts + 98 theory rows), against 531 in 3.2.0 counted the
+  same way. The 10 integration tests are gone; `scripts/smoke-ad.ps1` takes their place.
+
 ## [3.2.0] — 2026-11-27
 
 A security and reliability release. In short:

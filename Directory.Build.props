@@ -1,41 +1,16 @@
 <Project>
 
-  <!--
-    Solution-wide build settings (detailed-design §3, prompt §5 quality gate).
-    Warnings are treated as errors everywhere and nullable reference types are on,
-    so the autonomous gate (`dotnet build -warnaserror`) and a plain `dotnet build`
-    enforce the same zero-warning bar.
-  -->
   <PropertyGroup>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <LangVersion>latest</LangVersion>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
-    <!--
-      Code-quality analyzers (CAxxxx) are intentionally not used as an automated gate here, after
-      an empirical investigation (not assumption):
-        1. On the net48 target the SDK's built-in .NET analyzers do not run from the
-           EnableNETAnalyzers switch alone.
-        2. Referencing the Microsoft.CodeAnalysis.NetAnalyzers package explicitly does attach the
-           analyzer assemblies to the csc command line, but on this Roslyn/SDK combination they
-           produce zero diagnostics — a positive control (`42.ToString()`, which must raise CA1305
-           under AnalysisMode=AllEnabledByDefault) did not fire, proving the analyzers fail
-           silently rather than the code being clean.
-      Relying on a silently-inert analyzer would give false confidence, so the quality gate is
-      instead carried by: warnings-as-errors over the compiler + nullable analysis (which DO run),
-      the unit suite, and manual security/logic review. Re-enable the analyzers only once the
-      SDK and analyzer package versions are aligned so they demonstrably emit diagnostics.
-    -->
     <EnableNETAnalyzers>false</EnableNETAnalyzers>
     <Deterministic>true</Deterministic>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
-    <!-- Product version stamped into the assemblies (matches the release tag). -->
-    <Version>3.2.0</Version>
-    <!-- Commit a packages.lock.json beside every project for reproducible restores. -->
-    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <Version>4.0.0</Version>
   </PropertyGroup>
 
-  <!-- Keep Any CPU as the default while making explicit architecture builds native. -->
   <PropertyGroup Condition="'$(Platform)' == 'Any CPU' Or '$(Platform)' == 'AnyCPU' Or '$(Platform)' == ''">
     <PlatformTarget>AnyCPU</PlatformTarget>
   </PropertyGroup>

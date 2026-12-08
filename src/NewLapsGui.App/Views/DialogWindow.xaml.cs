@@ -10,10 +10,6 @@ public partial class DialogWindow : Window
 {
     private readonly Button _initialFocus;
 
-    /// <param name="destructive">
-    /// For a confirmation whose affirmative action is consequential: makes Cancel the default
-    /// (Enter/Esc both cancel) and gives it initial focus, so a stray keypress cannot confirm.
-    /// </param>
     public DialogWindow(string title, string message, string? primaryText, string closeText, bool destructive = false)
     {
         InitializeComponent();
@@ -22,8 +18,6 @@ public partial class DialogWindow : Window
         TitleText.Text = title;
         MessageText.Text = message;
         CloseButton.Content = closeText;
-
-        // Esc always cancels.
         CloseButton.IsCancel = true;
 
         bool isMessageDialog = primaryText is null;
@@ -34,10 +28,12 @@ public partial class DialogWindow : Window
         else
         {
             PrimaryButton.Content = primaryText;
+            if (destructive && TryFindResource("DangerButtonStyle") is Style dangerStyle)
+            {
+                PrimaryButton.Style = dangerStyle;
+            }
         }
 
-        // Enter activates the safe choice: the only button for a message; Cancel for a destructive
-        // confirm; otherwise the affirmative button.
         bool defaultToClose = isMessageDialog || destructive;
         CloseButton.IsDefault = defaultToClose;
         PrimaryButton.IsDefault = !defaultToClose;
@@ -46,7 +42,6 @@ public partial class DialogWindow : Window
         Loaded += (_, _) => _initialFocus.Focus();
     }
 
-    /// <summary>Match the dialog's title bar to the app theme once its handle exists.</summary>
     protected override void OnSourceInitialized(EventArgs e)
     {
         base.OnSourceInitialized(e);

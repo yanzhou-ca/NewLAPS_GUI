@@ -3,6 +3,7 @@ using System.ComponentModel;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Automation.Peers;
+using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -11,10 +12,8 @@ using NewLapsGui.App.ViewModels;
 namespace NewLapsGui.App;
 
 /// <summary>
-/// The single application window. Display + binding only (design §8.1): it sets the ViewModel
-/// as its data context and forwards the Enter key to the query command. All behavior lives in
-/// <see cref="MainViewModel"/>. The window/taskbar icon comes from the exe's embedded
-/// &lt;ApplicationIcon&gt; (WPF uses it by default).
+/// The single Helpdesk application window. Display + binding only; all behavior lives in
+/// <see cref="MainViewModel"/>.
 /// </summary>
 public partial class MainWindow : Window
 {
@@ -25,11 +24,6 @@ public partial class MainWindow : Window
         InitializeComponent();
     }
 
-    /// <summary>
-    /// Once the window handle exists, apply the Win11-era treatments: a theme-matched title bar
-    /// and (Win11 only) the Mica backdrop, making the client area transparent so the material
-    /// shows. On older Windows the DWM attributes are ignored and the solid fill is kept.
-    /// </summary>
     protected override void OnSourceInitialized(EventArgs e)
     {
         base.OnSourceInitialized(e);
@@ -39,11 +33,15 @@ public partial class MainWindow : Window
         WindowBackdrop.ApplyTitleBarTheme(hwnd, dark);
         if (WindowBackdrop.TryEnableMica(hwnd))
         {
-            Background = Brushes.Transparent; // let Mica show through the client area
+            if (HwndSource.FromHwnd(hwnd)?.CompositionTarget is { } target)
+            {
+                target.BackgroundColor = Colors.Transparent;
+            }
+
+            Background = Brushes.Transparent;
         }
     }
 
-    /// <summary>Wires the composed ViewModel to the view; startup initializes it asynchronously.</summary>
     public void AttachViewModel(MainViewModel viewModel)
     {
         ViewModel = viewModel;
@@ -51,19 +49,31 @@ public partial class MainWindow : Window
         viewModel.StatusChanged += OnStatusChanged;
         viewModel.PropertyChanged += OnViewModelPropertyChanged;
 
-        // Initialization starts after the window is shown. Announce the current status on load;
-        // subsequent detecting/ready/error updates arrive through StatusChanged.
-        Loaded += (_, _) => AnnounceStatus();
+        Loaded += (_, _) =>
+        {
+            AnnounceStatus();
+            ComputerNameBox.Focus();
+            ComputerNameBox.SelectAll();
+        };
     }
 
-    /// <summary>
-    /// WPF switches SizeToContent to Manual once the user resizes the window. Refit the height
-    /// (keeping the user's width) when the result card appears or disappears, so a new result is
-    /// not left below the fold; the ScrollViewer covers any other growth.
-    /// </summary>
+    private bool _initialFocusDone;
+
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName != nameof(MainViewModel.IsResultVisible))
+        if (e.PropertyName == nameof(MainViewModel.CanQuery) && !_initialFocusDone
+            && ViewModel is { CanQuery: true })
+        {
+            _initialFocusDone = true;
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                ComputerNameBox.Focus();
+                ComputerNameBox.SelectAll();
+            }));
+            return;
+        }
+
+        if (e.PropertyName is not (nameof(MainViewModel.IsResultVisible) or nameof(MainViewModel.HasSuggestions)))
         {
             return;
         }
@@ -85,13 +95,8 @@ public partial class MainWindow : Window
         }
     }
 
-    /// <summary>Fired on every status update (even identical text) so the result is re-announced.</summary>
     private void OnStatusChanged(object? sender, EventArgs e) => AnnounceStatus();
 
-    /// <summary>
-    /// Re-announces the status line to screen readers. The status TextBlock is a polite live
-    /// region in XAML, but assistive tech only re-reads it when we raise this event.
-    /// </summary>
     private void AnnounceStatus()
     {
         AutomationPeer? peer = UIElementAutomationPeer.FromElement(StatusText)
@@ -105,6 +110,27 @@ public partial class MainWindow : Window
         {
             viewModel.QueryCommand.Execute(null);
             e.Handled = true;
+        }
+        else if (e.Key == Key.Escape && ViewModel is { } vm && !string.IsNullOrEmpty(vm.ComputerNameInput))
+        {
+            vm.ComputerNameInput = string.Empty;
+            e.Handled = true;
+        }
+    }
+
+    private void OnComputerNameGotKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e)
+    {
+        if (sender is TextBox box && Mouse.LeftButton != MouseButtonState.Pressed)
+        {
+            box.SelectAll();
+        }
+    }
+
+    private void OnSuggestionClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Content: string host } && ViewModel is { } viewModel)
+        {
+            _ = viewModel.QuerySuggestionAsync(host);
         }
     }
 }

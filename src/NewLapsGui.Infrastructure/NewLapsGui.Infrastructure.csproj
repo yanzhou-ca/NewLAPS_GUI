@@ -2,8 +2,7 @@
 
   <!--
     Infrastructure: the I/O implementations of Core interfaces — LdapDirectoryService
-    (System.DirectoryServices.Protocols) and WindowsLapsPowerShellDecryptor (invokes the in-box
-    LAPS module via the in-box powershell.exe child process). Targets .NET Framework 4.8 and
+    (System.DirectoryServices.Protocols) and NativeDpapiNgDecryptor (in-process CNG DPAPI-NG via ncrypt.dll). Targets .NET Framework 4.8 and
     uses in-box framework references, so nothing extra is bundled.
   -->
   <PropertyGroup>

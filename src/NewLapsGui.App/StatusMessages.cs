@@ -18,10 +18,6 @@ public static class StatusMessages
         "Couldn't start Remote Desktop: another program is using the clipboard. "
             + "Close it and click Remote Desktop to try again.";
 
-    /// <summary>The automatic clear hit a busy clipboard and a bounded retry is pending.</summary>
-    public const string ClipboardClearRetrying =
-        "The clipboard is busy; retrying the automatic clear…";
-
     /// <summary>The 30-second wipe could not read or clear the clipboard, so the password may remain on it.</summary>
     public const string ClipboardClearFailed =
         "Couldn't clear the clipboard automatically — the password may still be on it. "

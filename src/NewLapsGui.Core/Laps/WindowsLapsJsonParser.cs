@@ -4,21 +4,16 @@ using System.Web.Script.Serialization;
 namespace NewLapsGui.Core.Laps;
 
 /// <summary>
-/// Parses the <c>msLAPS-Password</c> cleartext JSON into a <see cref="LapsCredential"/>
-/// (detailed-design §7.3). The concrete field names live in one place so a format change is a
-/// one-line edit; the update timestamp is ignored (expiration comes from the separate
-/// <c>msLAPS-PasswordExpirationTime</c> attribute). Malformed JSON maps to
-/// <see cref="LapsErrorCode.Unknown"/>. Diagnostics never echo the JSON content (no secrets).
-/// Uses the in-box <see cref="JavaScriptSerializer"/> (no third-party JSON dependency).
+/// Parses the Windows LAPS JSON payload (<c>{"n":"account","t":"hex","p":"password"}</c>)
+/// produced either directly by <c>msLAPS-Password</c> or after DPAPI-NG decryption of
+/// <c>msLAPS-EncryptedPassword</c>. Diagnostics never echo the JSON content.
 /// </summary>
 public sealed class WindowsLapsJsonParser : IWindowsLapsJsonParser
 {
-    // Windows LAPS msLAPS-Password JSON shape (Microsoft documented format):
-    //   { "n": "<account>", "t": "<FILETIME hex, ignored>", "p": "<password>" }
     private const string AccountField = "n";
     private const string PasswordField = "p";
 
-    /// <summary>Maximum accepted cleartext JSON length, checked before validation or deserialization.</summary>
+    /// <summary>Maximum accepted JSON length, checked before deserialization.</summary>
     public const int MaxJsonLength = 64 * 1024;
 
     public Result<LapsCredential> Parse(string cleartextJson)
@@ -36,9 +31,13 @@ public sealed class WindowsLapsJsonParser : IWindowsLapsJsonParser
 
         try
         {
-            UniqueMemberJsonValidator.Validate(cleartextJson);
+            var serializer = new JavaScriptSerializer
+            {
+                MaxJsonLength = MaxJsonLength,
+                RecursionLimit = 16,
+            };
             Dictionary<string, object>? map =
-                new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(cleartextJson);
+                serializer.Deserialize<Dictionary<string, object>>(cleartextJson);
 
             if (map is null
                 || !map.TryGetValue(AccountField, out object? accountValue) || accountValue is not string account
@@ -54,8 +53,6 @@ public sealed class WindowsLapsJsonParser : IWindowsLapsJsonParser
         }
         catch (Exception)
         {
-            // Invalid JSON throws ArgumentException/InvalidOperationException. Do not include the
-            // message: it can echo the input, which is secret-bearing (proposal §9).
             return Result<LapsCredential>.Failure(LapsErrorCode.Unknown, "Malformed Windows LAPS JSON.");
         }
     }

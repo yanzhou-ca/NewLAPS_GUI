@@ -1,25 +1,16 @@
 namespace NewLapsGui.Core.Laps;
 
 /// <summary>
-/// The orchestration core (detailed-design §7). Pure logic over <see cref="IDirectoryService"/>,
-/// <see cref="ILapsDecryptor"/>, and <see cref="IWindowsLapsJsonParser"/>: find the computer,
-/// choose the password source by precedence, resolve the credential + expiration, and delegate
-/// rotation. Expected upstream failures are propagated unchanged (never thrown).
+/// M2 orchestration core: pure policy over <see cref="IDirectoryService"/>,
+/// <see cref="ILapsDecryptor"/>, and <see cref="IWindowsLapsJsonParser"/>.
+/// Finds the computer, picks source by precedence (Windows encrypted > Windows cleartext > Legacy),
+/// resolves credential and tri-state metadata, and delegates rotation.
 /// </summary>
 public sealed class LapsService : ILapsService
 {
-    /// <summary>Below this many characters a prefix matches too many unrelated computers to be
-    /// useful as a "did you mean" hint, so the service short-circuits without touching the
-    /// directory.</summary>
     private const int MinSuggestionPrefixLength = 3;
     private const int MaxLegacyPasswordLength = 256;
-
-    /// <summary>The service fetches one extra name beyond what the UI displays so the caller can
-    /// tell whether the list was truncated (and append "…" to invite the user to narrow).</summary>
     public const int MaxSuggestionFetch = 6;
-
-    /// <summary>The <c>userAccountControl</c> flag that marks an account disabled
-    /// (UF_ACCOUNTDISABLE).</summary>
     private const long UserAccountControlDisabledFlag = 0x2;
 
     private readonly IDirectoryService _directory;
@@ -37,7 +28,8 @@ public sealed class LapsService : ILapsService
     public async Task<Result<LapsPasswordInfo>> GetPasswordAsync(
         string shortHostName, CancellationToken ct = default)
     {
-        Result<ComputerLapsAttributes> find = await _directory.FindComputerAsync(shortHostName, ct);
+        Result<ComputerLapsAttributes> find = await _directory.FindComputerAsync(shortHostName, ct)
+            .ConfigureAwait(false);
         if (!find.IsSuccess)
         {
             return Result<LapsPasswordInfo>.Failure(find.ErrorCode, find.Diagnostic);
@@ -45,7 +37,6 @@ public sealed class LapsService : ILapsService
 
         ComputerLapsAttributes attrs = find.Value!;
 
-        // Source precedence (proposal §6.3): Windows encrypted > Windows cleartext > Legacy.
         LapsSource source;
         if (attrs.HasWindowsEncryptedPassword)
         {
@@ -61,12 +52,6 @@ public sealed class LapsService : ILapsService
         }
         else
         {
-            // The LAPS password attributes are confidential: without read permission AD omits
-            // them silently (no error is returned). But the expiration attributes are not
-            // confidential and are readable by default, so their presence proves LAPS has
-            // managed this machine. Distinguish "never enrolled / policy not applied" (nothing
-            // at all) from "managed but no readable password" (expiration present, password
-            // attribute omitted or removed).
             bool anyExpiration =
                 attrs.LegacyExpirationFileTime.HasValue ||
                 attrs.WindowsExpirationFileTime.HasValue;
@@ -74,14 +59,13 @@ public sealed class LapsService : ILapsService
                 anyExpiration ? LapsErrorCode.LapsPasswordNotVisible : LapsErrorCode.NoLapsPassword);
         }
 
-        // Resolve the credential (account + password) for the chosen source.
         LapsCredential cred;
         switch (source)
         {
             case LapsSource.WindowsLapsEncrypted:
             {
-                Result<LapsCredential> decrypted = await _decryptor.GetDecryptedPasswordAsync(
-                    attrs.DistinguishedName, ct);
+                Result<LapsCredential> decrypted = await _decryptor.DecryptAsync(
+                    attrs.EncryptedPasswordBlob!, ct).ConfigureAwait(false);
                 if (!decrypted.IsSuccess)
                 {
                     return Result<LapsPasswordInfo>.Failure(decrypted.ErrorCode, decrypted.Diagnostic);
@@ -103,7 +87,7 @@ public sealed class LapsService : ILapsService
                 break;
             }
 
-            default: // LapsSource.LegacyLapsCleartext — account is always the built-in Administrator.
+            default: // LegacyLapsCleartext
             {
                 string legacyPassword = attrs.LegacyPassword!;
                 if (string.IsNullOrWhiteSpace(legacyPassword) || legacyPassword.Length > MaxLegacyPasswordLength)
@@ -118,8 +102,6 @@ public sealed class LapsService : ILapsService
             }
         }
 
-        // The encrypted cmdlet resolves the credential and expiration together. Prefer that
-        // timestamp; only legacy cmdlet output without it falls back to the LDAP attribute.
         long? rawExpirationFileTime = source == LapsSource.LegacyLapsCleartext
             ? attrs.LegacyExpirationFileTime
             : attrs.WindowsExpirationFileTime;
@@ -131,14 +113,9 @@ public sealed class LapsService : ILapsService
                 cred.ExpirationTime ?? FileTimeConverter.FromFileTime(attrs.WindowsExpirationFileTime),
             _ => FileTimeConverter.FromFileTime(attrs.WindowsExpirationFileTime),
         };
-        // A timestamp supplied by the decryptor is already validated. Otherwise, only a valid raw
-        // FILETIME (including the never-expires sentinel) proves that the null expiration is known.
         bool isExpirationKnown = expiration is not null
             || FileTimeConverter.IsValidFileTime(rawExpirationFileTime);
 
-        // General computer context for the result card. lastLogonTimestamp is replicated with a
-        // ~14-day lag, so LastLogonTime is an approximation the UI labels as such; the disabled
-        // bit is read from userAccountControl.
         var context = new ComputerContext(
             attrs.OperatingSystem,
             attrs.OperatingSystemVersion,
@@ -165,8 +142,6 @@ public sealed class LapsService : ILapsService
     public Task<Result<IReadOnlyList<string>>> SuggestComputerNamesAsync(
         string shortHostName, CancellationToken ct = default)
     {
-        // Short prefixes produce noise (a 1–2 char prefix matches too many unrelated computers);
-        // don't bother the directory for them — return an empty list synchronously.
         string prefix = (shortHostName ?? string.Empty).Trim();
         if (prefix.Length < MinSuggestionPrefixLength)
         {

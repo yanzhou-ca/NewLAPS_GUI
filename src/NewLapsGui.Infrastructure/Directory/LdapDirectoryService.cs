@@ -32,6 +32,10 @@ public sealed class LdapDirectoryService : IDirectoryService
 
     private static readonly TimeSpan LdapOperationTimeout = TimeSpan.FromSeconds(30);
 
+    // Cached once RootDSE succeeds so subsequent queries and suggestions avoid a second
+    // RootDSE round-trip on every lookup.
+    private volatile string? _cachedDefaultNamingContext;
+
     public Result<DomainInfo> DetectCurrentDomain()
     {
         // Distinguish "no domain" from "DC unreachable" up front (proposal §6.1 / design §5.4).
@@ -50,6 +54,7 @@ public sealed class LdapDirectoryService : IDirectoryService
                 return Result<DomainInfo>.Failure(LapsErrorCode.NotDomainJoined);
             }
 
+            _cachedDefaultNamingContext = namingContext!;
             return Result<DomainInfo>.Success(
                 new DomainInfo(DomainDnsFromNamingContext(namingContext!), namingContext!));
         }
@@ -67,7 +72,7 @@ public sealed class LdapDirectoryService : IDirectoryService
         string namePrefix, int maxResults, CancellationToken ct = default)
         => Task.Run(() => FindSimilarComputerNames(namePrefix, maxResults, ct), ct);
 
-    private static Result<IReadOnlyList<string>> FindSimilarComputerNames(
+    private Result<IReadOnlyList<string>> FindSimilarComputerNames(
         string namePrefix, int maxResults, CancellationToken ct)
     {
         try
@@ -75,7 +80,7 @@ public sealed class LdapDirectoryService : IDirectoryService
             ct.ThrowIfCancellationRequested();
             using LdapConnection connection = CreateConnection(ct);
             ct.ThrowIfCancellationRequested();
-            string? baseDn = ReadRootDseValue(connection, DefaultNamingContextAttribute, ct);
+            string? baseDn = GetOrReadDefaultNamingContext(connection, ct);
             if (string.IsNullOrEmpty(baseDn))
             {
                 return Result<IReadOnlyList<string>>.Failure(LapsErrorCode.NotDomainJoined);
@@ -162,14 +167,14 @@ public sealed class LdapDirectoryService : IDirectoryService
         return Result<IReadOnlyList<string>>.Success(names);
     }
 
-    private static Result<ComputerLapsAttributes> FindComputer(string shortHostName, CancellationToken ct)
+    private Result<ComputerLapsAttributes> FindComputer(string shortHostName, CancellationToken ct)
     {
         try
         {
             ct.ThrowIfCancellationRequested();
             using LdapConnection connection = CreateConnection(ct);
             ct.ThrowIfCancellationRequested();
-            string? baseDn = ReadRootDseValue(connection, DefaultNamingContextAttribute, ct);
+            string? baseDn = GetOrReadDefaultNamingContext(connection, ct);
             if (string.IsNullOrEmpty(baseDn))
             {
                 return Result<ComputerLapsAttributes>.Failure(LapsErrorCode.NotDomainJoined);
@@ -203,7 +208,7 @@ public sealed class LdapDirectoryService : IDirectoryService
                 LegacyPassword: GetString(entry, LegacyPasswordAttribute),
                 LegacyExpirationFileTime: GetLong(entry, LegacyExpirationAttribute),
                 WindowsCleartextJson: GetString(entry, WindowsPasswordAttribute),
-                HasWindowsEncryptedPassword: HasValue(entry, WindowsEncryptedPasswordAttribute),
+                EncryptedPasswordBlob: GetBytes(entry, WindowsEncryptedPasswordAttribute),
                 WindowsExpirationFileTime: GetLong(entry, WindowsExpirationAttribute),
                 OperatingSystem: GetString(entry, OperatingSystemAttribute),
                 OperatingSystemVersion: GetString(entry, OperatingSystemVersionAttribute),
@@ -559,8 +564,44 @@ public sealed class LdapDirectoryService : IDirectoryService
         }
     }
 
-    private static bool HasValue(SearchResultEntry entry, string name)
-        => entry.Attributes.Contains(name) && entry.Attributes[name].Count > 0;
+    private string? GetOrReadDefaultNamingContext(LdapConnection connection, CancellationToken ct)
+    {
+        string? cached = _cachedDefaultNamingContext;
+        if (!string.IsNullOrEmpty(cached))
+        {
+            return cached;
+        }
+
+        string? value = ReadRootDseValue(connection, DefaultNamingContextAttribute, ct);
+        if (!string.IsNullOrEmpty(value))
+        {
+            _cachedDefaultNamingContext = value;
+        }
+
+        return value;
+    }
+
+    internal static byte[]? GetBytes(SearchResultEntry entry, string name)
+    {
+        if (!entry.Attributes.Contains(name))
+        {
+            return null;
+        }
+
+        DirectoryAttribute attribute = entry.Attributes[name];
+        if (attribute.Count == 0)
+        {
+            return null;
+        }
+
+        object[]? rawValues = attribute.GetValues(typeof(byte[]));
+        if (rawValues is { Length: > 0 } && rawValues[0] is byte[] { Length: > 0 } bytes)
+        {
+            return bytes;
+        }
+
+        return attribute[0] is byte[] { Length: > 0 } direct ? direct : null;
+    }
 
     private static string? GetString(SearchResultEntry entry, string name)
     {

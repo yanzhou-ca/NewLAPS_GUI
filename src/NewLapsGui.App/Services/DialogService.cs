@@ -3,16 +3,21 @@ using NewLapsGui.App.Views;
 
 namespace NewLapsGui.App.Services;
 
-/// <summary>Shows Fluent-styled modal dialogs owned by the main window (design §8.6).</summary>
+/// <summary>Shows Fluent-styled modal dialogs owned by the main window.</summary>
 public sealed class DialogService : IDialogService
 {
     private readonly Window _owner;
 
     public DialogService(Window owner) => _owner = owner;
 
-    public Task<bool> ConfirmAsync(string title, string message, bool destructive = false)
+    public Task<bool> ConfirmAsync(
+        string title,
+        string message,
+        bool destructive = false,
+        string? confirmText = null)
     {
-        var dialog = new DialogWindow(title, message, primaryText: "_Yes", closeText: "_Cancel", destructive)
+        string primary = string.IsNullOrWhiteSpace(confirmText) ? "_Yes" : confirmText!;
+        var dialog = new DialogWindow(title, message, primaryText: primary, closeText: "_Cancel", destructive)
         {
             Owner = _owner,
         };

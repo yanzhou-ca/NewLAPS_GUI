@@ -3,8 +3,8 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     Title="LAPS Password Viewer"
-    Width="560"
-    MinWidth="440"
+    Width="620"
+    MinWidth="480"
     SizeToContent="Height"
     ResizeMode="CanResize"
     WindowStartupLocation="CenterScreen"
@@ -19,9 +19,6 @@
         <BooleanToVisibilityConverter x:Key="BoolToVis" />
     </Window.Resources>
 
-    <!-- A manual resize turns SizeToContent off, so content that grows afterwards (the result card,
-         a long status) could fall below a fixed window height. The ScrollViewer keeps it reachable;
-         MainWindow.xaml.cs also refits the height whenever the result card appears or disappears. -->
     <ScrollViewer x:Name="RootScroller" VerticalScrollBarVisibility="Auto"
                   HorizontalScrollBarVisibility="Disabled" Focusable="False">
         <Grid x:Name="RootGrid" Margin="24">
@@ -32,14 +29,9 @@
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
-            <!-- Header: a kicker (the detected domain, upper-case) above a task title that states what
-                 the tool retrieves. The title is intentionally NOT the window title ("LAPS Password
-                 Viewer") — that would repeat the title bar — but the job at hand, so the kicker+title
-                 pair gives the header real weight and a type-size contrast without redundancy. On
-                 failure the kicker shows the short state; the full explanation stays on the status
-                 line. -->
             <StackPanel Grid.Row="0" Margin="0,0,0,16">
                 <TextBlock Text="{Binding DomainDisplay}" Style="{StaticResource EyebrowTextStyle}"
                            Margin="0,0,0,4" />
@@ -53,22 +45,21 @@
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
-                <!-- Label (not TextBlock) so Alt+N focuses the box and screen readers announce the
-                     field name via the automatic LabeledBy relationship. -->
                 <Label Grid.Column="0" Target="{Binding ElementName=ComputerNameBox}" Content="Computer _name"
                        Foreground="{StaticResource TextSecondaryBrush}" FontSize="14" Padding="0"
                        VerticalAlignment="Center" VerticalContentAlignment="Center" Margin="0,0,8,0" />
                 <TextBox Grid.Column="1" x:Name="ComputerNameBox" Style="{StaticResource FluentTextBoxStyle}"
                          Tag="e.g. PC001"
                          Text="{Binding ComputerNameInput, UpdateSourceTrigger=PropertyChanged}"
-                         IsEnabled="{Binding CanQuery}" KeyDown="OnComputerNameKeyDown" />
+                         IsEnabled="{Binding CanQuery}"
+                         KeyDown="OnComputerNameKeyDown"
+                         GotKeyboardFocus="OnComputerNameGotKeyboardFocus" />
                 <Button Grid.Column="2" Content="_Query" Margin="8,0,0,0" MinWidth="88"
                         Command="{Binding QueryCommand}" IsEnabled="{Binding CanQuery}"
                         Style="{StaticResource AccentButtonStyle}" />
             </Grid>
 
-            <!-- Busy indicator. The 2px strip + margin is reserved permanently (fixed-height host)
-                 so toggling the bar never nudges the result card up/down on each query. -->
+            <!-- Fixed-height busy strip -->
             <Grid Grid.Row="2" Height="2" Margin="0,8,0,0">
                 <ProgressBar IsIndeterminate="True" BorderThickness="0"
                              AutomationProperties.Name="Operation in progress"
@@ -101,10 +92,6 @@
 
                     <TextBlock Grid.Row="0" Grid.Column="0" Text="Password" Style="{StaticResource FieldLabelStyle}"
                                Margin="0,0,12,12" />
-                    <!-- Monospace + slashed zero so ambiguous glyphs (I/l/1, O/0) are easy to read.
-                         Cascadia Mono if present, else in-box Consolas (both disambiguating). -->
-                    <!-- AutomationProperties.Name keeps screen readers from spelling out the eight mask
-                         glyphs while hidden, and exposes the real value once revealed (already on screen). -->
                     <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding PasswordDisplay}"
                                AutomationProperties.Name="{Binding PasswordAutomationName}"
                                FontFamily="Cascadia Mono, Consolas" FontSize="18"
@@ -121,16 +108,17 @@
 
                     <TextBlock Grid.Row="1" Grid.Column="0" Text="Account" Style="{StaticResource FieldLabelStyle}"
                                Margin="0,0,12,12" />
-                    <TextBlock Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Text="{Binding AccountName}"
-                               Style="{StaticResource FieldValueStyle}" Margin="0,0,0,12" />
+                    <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding AccountName}"
+                               Style="{StaticResource FieldValueStyle}" Margin="0,0,12,12" />
+                    <Button Grid.Row="1" Grid.Column="2" Content="Copy _user" MinWidth="96" Margin="0,0,0,12"
+                            HorizontalAlignment="Right" VerticalAlignment="Center"
+                            Command="{Binding CopyAccountCommand}" Style="{StaticResource SecondaryButtonStyle}"
+                            ToolTip="Copies HOST\Account for pasting into the Remote Desktop sign-in prompt" />
 
                     <TextBlock Grid.Row="2" Grid.Column="0" Text="Expires" Style="{StaticResource FieldLabelStyle}"
                                Margin="0,0,12,12" />
                     <TextBlock Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="2" Text="{Binding ExpiresDisplay}"
                                Margin="0,0,0,12">
-                        <!-- Colour the value by attention state, mirroring the status line's
-                             StatusSeverity→colour pattern. The text always carries the meaning; the
-                             colour only reinforces it. -->
                         <TextBlock.Style>
                             <Style TargetType="TextBlock" BasedOn="{StaticResource FieldValueStyle}">
                                 <Style.Triggers>
@@ -161,45 +149,40 @@
                                Style="{StaticResource FieldValueStyle}" Margin="0,0,0,12" />
 
                     <TextBlock Grid.Row="6" Grid.Column="0" Text="Last AD logon" Style="{StaticResource FieldLabelStyle}"
-                               Margin="0,0,12,12" />
+                               Margin="0,0,12,0" />
                     <TextBlock Grid.Row="6" Grid.Column="1" Grid.ColumnSpan="2" Text="{Binding LastLogonDisplay}"
-                               Style="{StaticResource FieldValueStyle}" Margin="0,0,0,12" />
+                               Style="{StaticResource FieldValueStyle}" Margin="0" />
 
-                    <!-- Computer account state surfaces only a problem or missing metadata: the row
-                         collapses for a known active account, and appears in the danger colour when the
-                         account is disabled or its state is unknown. -->
                     <TextBlock Grid.Row="7" Grid.Column="0" Text="Computer account" Style="{StaticResource FieldLabelStyle}"
-                               Margin="0,0,12,0"
+                               Margin="0,12,12,0"
                                Visibility="{Binding IsAccountStateVisible, Converter={StaticResource BoolToVis}}" />
                     <TextBlock Grid.Row="7" Grid.Column="1" Grid.ColumnSpan="2" Text="{Binding AccountStateDisplay}"
                                Style="{StaticResource FieldValueStyle}" Foreground="{StaticResource DangerBrush}"
+                               Margin="0,12,0,0"
                                Visibility="{Binding IsAccountStateVisible, Converter={StaticResource BoolToVis}}" />
                 </Grid>
             </Border>
 
-            <!-- Actions on the result, kept apart from the card. Remote Desktop copies the password
-                 and opens the sign-in prompt. Expire is destructive, so it keeps the danger style. -->
-            <StackPanel Grid.Row="4" Margin="0,16,0,0" Orientation="Horizontal"
-                        Visibility="{Binding IsResultVisible, Converter={StaticResource BoolToVis}}">
-                <Button Content="_Remote Desktop" Command="{Binding ConnectCommand}"
-                        Style="{StaticResource AccentButtonStyle}"
+            <!-- Result actions: Remote Desktop on the left, destructive Expire separated on the far right -->
+            <Grid Grid.Row="4" Margin="0,16,0,0"
+                  Visibility="{Binding IsResultVisible, Converter={StaticResource BoolToVis}}">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <Button Grid.Column="0" Content="_Remote Desktop" HorizontalAlignment="Left"
+                        Command="{Binding ConnectCommand}" Style="{StaticResource AccentButtonStyle}"
                         ToolTip="Copies the displayed password and opens the RDP sign-in prompt" />
-                <Button Content="_Expire password now" Margin="8,0,0,0"
+                <Button Grid.Column="1" Content="_Expire password now" HorizontalAlignment="Right"
                         Command="{Binding RotateCommand}" Style="{StaticResource DangerButtonStyle}" />
-            </StackPanel>
+            </Grid>
 
-            <!-- Status line: a vector glyph + colour give success vs. error a non-colour-only cue.
-                 The text is a polite live region so screen readers announce each status change. -->
+            <!-- Status line -->
             <Grid Grid.Row="5" Margin="0,16,0,0">
                 <Grid.ColumnDefinitions>
-                    <!-- Auto so the column collapses to zero when the icon is hidden (StatusSeverity
-                         None): the status text then sits on the 24px grid instead of being indented by
-                         a dead 20px gap. When the icon shows, the text simply follows it. -->
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
-                <!-- Decorative redundant cue; Name="" keeps screen readers from reading the glyph
-                     codepoint — the live-region text already carries the meaning. -->
                 <TextBlock Grid.Column="0" x:Name="StatusIcon" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
                            FontSize="14" VerticalAlignment="Top" Margin="0,1,6,0" AutomationProperties.Name="">
                     <TextBlock.Style>
@@ -207,12 +190,12 @@
                             <Setter Property="Visibility" Value="Collapsed" />
                             <Style.Triggers>
                                 <DataTrigger Binding="{Binding StatusSeverity}" Value="Success">
-                                    <Setter Property="Text" Value="&#xE73E;" /><!-- CheckMark -->
+                                    <Setter Property="Text" Value="&#xE73E;" />
                                     <Setter Property="Foreground" Value="{StaticResource SuccessBrush}" />
                                     <Setter Property="Visibility" Value="Visible" />
                                 </DataTrigger>
                                 <DataTrigger Binding="{Binding StatusSeverity}" Value="Error">
-                                    <Setter Property="Text" Value="&#xE711;" /><!-- Cancel / cross -->
+                                    <Setter Property="Text" Value="&#xE711;" />
                                     <Setter Property="Foreground" Value="{StaticResource DangerBrush}" />
                                     <Setter Property="Visibility" Value="Visible" />
                                 </DataTrigger>
@@ -237,6 +220,22 @@
                     </TextBlock.Style>
                 </TextBlock>
             </Grid>
+
+            <!-- Clickable "Did you mean" suggestion chips -->
+            <ItemsControl Grid.Row="6" Margin="0,8,0,0" ItemsSource="{Binding SuggestedComputers}"
+                          Visibility="{Binding HasSuggestions, Converter={StaticResource BoolToVis}}">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <WrapPanel Orientation="Horizontal" />
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <Button Content="{Binding}" Margin="0,4,8,0" Padding="10,4" MinWidth="0"
+                                Click="OnSuggestionClick" Style="{StaticResource SecondaryButtonStyle}" />
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
         </Grid>
     </ScrollViewer>
 </Window>

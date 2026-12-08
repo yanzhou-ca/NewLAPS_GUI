@@ -204,7 +204,7 @@
         <Setter Property="Background" Value="{StaticResource ControlFillBrush}" />
         <Setter Property="BorderBrush" Value="{StaticResource ControlBorderBrush}" />
         <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="Padding" Value="10,0" />
+        <Setter Property="Padding" Value="0" />
         <Setter Property="MinHeight" Value="32" />
         <Setter Property="FontSize" Value="14" />
         <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
@@ -224,7 +224,7 @@
                              view's internal left inset (which we cannot remove from XAML) only widens
                              the glyph-to-caret gap by a pixel or two, never landing the caret on top of
                              text the way a placeholder overlay would. -->
-                        <Border Padding="{TemplateBinding Padding}">
+                        <Border Padding="10,0">
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="Auto" />
@@ -235,13 +235,13 @@
                                            FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14"
                                            Foreground="{StaticResource TextPlaceholderBrush}"
                                            VerticalAlignment="Center" HorizontalAlignment="Center"
-                                           IsHitTestVisible="False" Margin="0,0,8,0" />
+                                           IsHitTestVisible="False" Margin="0,0,4,0" />
                                 <Grid Grid.Column="1">
                                     <!-- Placeholder: the example hint from Tag, shown only while the box
                                          is empty AND unfocused. It is hidden on focus so the caret never
                                          overlaps it (the leading glyph takes over as the left anchor). The
                                          label carries the accessible name, so this is purely supplementary. -->
-                                    <TextBlock x:Name="Placeholder" Text="{TemplateBinding Tag}" Margin="0"
+                                    <TextBlock x:Name="Placeholder" Text="{TemplateBinding Tag}" Margin="2,0,0,0"
                                                Foreground="{StaticResource TextPlaceholderBrush}"
                                                VerticalAlignment="Center" IsHitTestVisible="False"
                                                Visibility="Collapsed" />
